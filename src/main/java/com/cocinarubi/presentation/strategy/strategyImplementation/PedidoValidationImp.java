@@ -1,6 +1,7 @@
 package com.cocinarubi.presentation.strategy.strategyImplementation;
 
 import com.cocinarubi.DBConstants.Estatus;
+import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.PedidoCreadoDesde;
 import com.cocinarubi.DBConstants.TipoPedido;
 import com.cocinarubi.dao.BasicoRepository;
@@ -39,6 +40,7 @@ import com.cocinarubi.Constants;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
@@ -77,6 +79,10 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
     // Virtual threads (Java 21): un hilo virtual por tarea, sin pool fijo — ideal para I/O bloqueante.
     private static final Executor EXECUTOR_VALIDACION = Executors.newVirtualThreadPerTaskExecutor();
 
+    // Carrito del link (canal WEB): solo se aceptan pagos con tarjeta (terminal/datáfono) y efectivo.
+    private static final Set<MetodoPago> METODOS_PAGO_WEB_PERMITIDOS =
+            Set.of(MetodoPago.TARJETA, MetodoPago.EFECTIVO);
+
     public PedidoValidationImp(ComidaRepository comidaRepository,
                                DesayunoRepository desayunoRepository,
                                BasicoRepository basicoRepository,
@@ -111,6 +117,7 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
                 CompletableFuture.runAsync(() -> validarRutaDomicilioCocina(dto),     EXECUTOR_VALIDACION),
                 CompletableFuture.runAsync(() -> validarRegistroCliente(dto),         EXECUTOR_VALIDACION),
                 CompletableFuture.runAsync(() -> validarMetodosPagoNoDuplicados(dto), EXECUTOR_VALIDACION),
+                CompletableFuture.runAsync(() -> validarMetodosPagoPermitidosWeb(dto),EXECUTOR_VALIDACION),
                 CompletableFuture.runAsync(() -> validarPagoClienteNoExcedaTotal(dto),EXECUTOR_VALIDACION),
                 CompletableFuture.runAsync(() -> validarPreciosCocina(dto),           EXECUTOR_VALIDACION),
                 CompletableFuture.runAsync(() -> validarOfertasCocina(dto),           EXECUTOR_VALIDACION)
@@ -307,6 +314,31 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
         if (dto.getMetodoPagoSecundario() == dto.getMetodoPagoPrincipal()) {
             throw new BusinessException(
                     "El método de pago secundario no puede ser igual al método de pago principal",
+                    HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
+        }
+    }
+
+    /**
+     * Solo canal WEB (carrito del link): rechaza métodos de pago distintos a TARJETA y EFECTIVO
+     * tanto en el principal como en el secundario. El dashboard interno (COCINA) no se ve afectado.
+     */
+    private void validarMetodosPagoPermitidosWeb(PedidoRequestDTO dto) {
+        if (dto.getPedidoCreadoDesde() != PedidoCreadoDesde.WEB) return;
+
+        if (dto.getMetodoPagoPrincipal() != null
+                && !METODOS_PAGO_WEB_PERMITIDOS.contains(dto.getMetodoPagoPrincipal())) {
+            throw new BusinessException(
+                    "El método de pago '" + dto.getMetodoPagoPrincipal()
+                            + "' no está disponible en el carrito del link. "
+                            + "Solo se aceptan TARJETA y EFECTIVO.",
+                    HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
+        }
+        if (dto.getMetodoPagoSecundario() != null
+                && !METODOS_PAGO_WEB_PERMITIDOS.contains(dto.getMetodoPagoSecundario())) {
+            throw new BusinessException(
+                    "El método de pago secundario '" + dto.getMetodoPagoSecundario()
+                            + "' no está disponible en el carrito del link. "
+                            + "Solo se aceptan TARJETA y EFECTIVO.",
                     HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
         }
     }
