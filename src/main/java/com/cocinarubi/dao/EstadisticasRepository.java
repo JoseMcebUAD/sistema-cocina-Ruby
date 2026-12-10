@@ -67,6 +67,7 @@ public interface EstadisticasRepository extends JpaRepository<Pedido, Integer> {
                 r.idRuta,
                 r.nombre,
                 o.idOrdenRuta,
+                r.tarifaEnvio,
                 COALESCE(SUM(
                     CASE
                         WHEN p.metodoPagoSecundario IS NULL THEN p.precioFinalOrden
@@ -83,7 +84,7 @@ public interface EstadisticasRepository extends JpaRepository<Pedido, Integer> {
             WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
               AND (:hasta IS NULL OR p.fechaExpedicionPedido <= :hasta)
               AND (:metodoPago IS NULL OR p.metodoPagoPrincipal = :metodoPago OR p.metodoPagoSecundario = :metodoPago)
-            GROUP BY r.idRuta, r.nombre, o.idOrdenRuta
+            GROUP BY r.idRuta, r.nombre, o.idOrdenRuta, r.tarifaEnvio
             ORDER BY o.idOrdenRuta ASC NULLS LAST
             """)
     List<EstadisticaRutaItemDTO> findIngresosPorRutaWeb(
@@ -101,6 +102,7 @@ public interface EstadisticasRepository extends JpaRepository<Pedido, Integer> {
                 r.idRuta,
                 r.nombre,
                 o.idOrdenRuta,
+                r.tarifaEnvio,
                 COALESCE(SUM(
                     CASE
                         WHEN p.metodoPagoSecundario IS NULL THEN p.precioFinalOrden
@@ -117,13 +119,49 @@ public interface EstadisticasRepository extends JpaRepository<Pedido, Integer> {
             WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
               AND (:hasta IS NULL OR p.fechaExpedicionPedido <= :hasta)
               AND (:metodoPago IS NULL OR p.metodoPagoPrincipal = :metodoPago OR p.metodoPagoSecundario = :metodoPago)
-            GROUP BY r.idRuta, r.nombre, o.idOrdenRuta
+            GROUP BY r.idRuta, r.nombre, o.idOrdenRuta, r.tarifaEnvio
             ORDER BY o.idOrdenRuta ASC NULLS LAST
             """)
     List<EstadisticaRutaItemDTO> findIngresosPorRutaCocina(
             @Param("desde") LocalDateTime desde,
             @Param("hasta") LocalDateTime hasta,
             @Param("metodoPago") DBConstants.MetodoPago metodoPago
+    );
+
+    /**
+     * Cuenta pedidos por ruta en el rango de fechas para pedidos del flujo WEB (PedidoDomicilio).
+     * Columnas del Object[]: [0] idRuta (Integer), [1] conteo (Long). Agregada, sin N+1.
+     */
+    @Query("""
+            SELECT r.idRuta, COUNT(p)
+            FROM Pedido p
+            JOIN p.pedidoDomicilio pd
+            JOIN pd.ruta r
+            WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
+              AND (:hasta IS NULL OR p.fechaExpedicionPedido <= :hasta)
+            GROUP BY r.idRuta
+            """)
+    List<Object[]> findConteosPedidosPorRutaWeb(
+            @Param("desde") LocalDateTime desde,
+            @Param("hasta") LocalDateTime hasta
+    );
+
+    /**
+     * Cuenta pedidos por ruta en el rango de fechas para pedidos del flujo COCINA (PedidoDomicilioCocina).
+     * Columnas del Object[]: [0] idRuta (Integer), [1] conteo (Long). Agregada, sin N+1.
+     */
+    @Query("""
+            SELECT r.idRuta, COUNT(p)
+            FROM Pedido p
+            JOIN p.pedidoDomicilioCocina pdc
+            JOIN pdc.ruta r
+            WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
+              AND (:hasta IS NULL OR p.fechaExpedicionPedido <= :hasta)
+            GROUP BY r.idRuta
+            """)
+    List<Object[]> findConteosPedidosPorRutaCocina(
+            @Param("desde") LocalDateTime desde,
+            @Param("hasta") LocalDateTime hasta
     );
 
     /**
