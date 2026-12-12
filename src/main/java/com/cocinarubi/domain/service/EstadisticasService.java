@@ -102,7 +102,9 @@ public class EstadisticasService {
     /**
      * Devuelve los ingresos agrupados por ruta, combinando pedidos WEB y COCINA.
      * Si se filtra por metodoPago, se aplica la lógica de pago dividido para
-     * atribuir el monto correcto a cada método.
+     * atribuir el monto correcto a cada método. Cada item incluye también el
+     * número de pedidos de la ruta; cuando no hay filtro de fechas, el conteo
+     * se defaultea al día de hoy (los ingresos siguen el filtro original).
      */
     @Transactional(readOnly = true)
     public List<EstadisticaRutaItemDTO> getIngresosPorRuta(LocalDateTime desde,
@@ -113,7 +115,29 @@ public class EstadisticasService {
         List<EstadisticaRutaItemDTO> web = estadisticasRepository.findIngresosPorRutaWeb(desde, hasta, metodoPago);
         List<EstadisticaRutaItemDTO> cocina = estadisticasRepository.findIngresosPorRutaCocina(desde, hasta, metodoPago);
 
-        return fusionarPorRuta(web, cocina);
+        List<EstadisticaRutaItemDTO> fusionado = fusionarPorRuta(web, cocina);
+
+        // Rango de conteo: default-a-HOY si cualquiera de los bounds viene nulo.
+        LocalDateTime desdeConteo = desde != null
+                ? desde
+                : LocalDate.now(Constants.ZONA_MERIDA).atStartOfDay();
+        LocalDateTime hastaConteo = hasta != null
+                ? hasta
+                : LocalDate.now(Constants.ZONA_MERIDA).atTime(23, 59, 59);
+
+        Map<Integer, Long> conteos = new HashMap<>();
+        for (Object[] row : estadisticasRepository.findConteosPedidosPorRutaWeb(desdeConteo, hastaConteo)) {
+            conteos.merge((Integer) row[0], ((Number) row[1]).longValue(), Long::sum);
+        }
+        for (Object[] row : estadisticasRepository.findConteosPedidosPorRutaCocina(desdeConteo, hastaConteo)) {
+            conteos.merge((Integer) row[0], ((Number) row[1]).longValue(), Long::sum);
+        }
+
+        for (EstadisticaRutaItemDTO item : fusionado) {
+            item.setNumeroPedidos(conteos.getOrDefault(item.getIdRuta(), 0L));
+        }
+
+        return fusionado;
     }
 
     /**
