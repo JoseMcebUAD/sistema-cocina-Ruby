@@ -182,4 +182,68 @@ public class FondoCajaRestTest {
         assertEquals(HttpStatus.FORBIDDEN, res.getStatusCode());
         System.out.println("[OK] CA6 rol COCINA → 403");
     }
+
+    @Test
+    @Order(9)
+    @DisplayName("Validación — monto negativo en POST devuelve 400")
+    void registrarFondo_montoNegativo_retorna400() throws Exception {
+        String body = """
+                {"fecha": "%s", "monto": -50.00}
+                """.formatted(LocalDate.now().plusDays(60));
+
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja", HttpMethod.POST,
+                new HttpEntity<>(body, jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.BAD_REQUEST, res.getStatusCode());
+        System.out.println("[OK] monto negativo → 400");
+    }
+
+    @Test
+    @Order(10)
+    @DisplayName("Validación — monto cero en POST devuelve 400")
+    void registrarFondo_montoCero_retorna400() throws Exception {
+        String body = """
+                {"fecha": "%s", "monto": 0}
+                """.formatted(LocalDate.now().plusDays(60));
+
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja", HttpMethod.POST,
+                new HttpEntity<>(body, jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.BAD_REQUEST, res.getStatusCode());
+        System.out.println("[OK] monto cero → 400");
+    }
+
+    @Test
+    @Order(11)
+    @DisplayName("Validación — GET sin parámetro fecha devuelve 400")
+    void obtenerFondo_sinFecha_retorna400() {
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja", HttpMethod.GET,
+                new HttpEntity<>(jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.BAD_REQUEST, res.getStatusCode());
+        System.out.println("[OK] GET sin fecha → 400");
+    }
+
+    @Test
+    @Order(12)
+    @DisplayName("POST sobre fecha existente se comporta como upsert (actualiza el monto)")
+    void registrarFondo_sobreFechaExistente_actualizaMonto() throws Exception {
+        // La fecha FECHA_TEST ya tiene un fondo de 350.00 registrado en CA2
+        String body = """
+                {"fecha": "%s", "monto": 500.00}
+                """.formatted(FECHA_TEST);
+
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja", HttpMethod.POST,
+                new HttpEntity<>(body, jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.CREATED, res.getStatusCode());
+        JsonNode data = mapper.readTree(res.getBody()).get("data");
+        assertEquals("500.00", data.get("monto").asText());
+        assertTrue(data.get("registrado").asBoolean());
+        System.out.println("[OK] POST upsert sobre existente → monto=" + data.get("monto").asText());
+    }
 }

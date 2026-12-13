@@ -9,6 +9,7 @@ import com.cocinarubi.presentation.dto.request.FondoCajaRequestDTO;
 import com.cocinarubi.presentation.dto.request.FondoCajaSemillaRequestDTO;
 import com.cocinarubi.presentation.dto.response.FondoCajaResponseDTO;
 import com.cocinarubi.presentation.dto.response.FondoCajaSemillaResponseDTO;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -54,13 +55,26 @@ public class FondoCajaService {
     /**
      * Registra o actualiza el fondo del día indicado (CA1, CA2).
      * Acepta múltiples escrituras el mismo día sin restricción.
+     * En caso de race condition (dos POST simultáneos para la misma fecha),
+     * la DataIntegrityViolationException de la UNIQUE(fecha) se resuelve
+     * reintentando con el registro ya creado por el otro request.
      */
     public FondoCajaResponseDTO registrarOActualizar(FondoCajaRequestDTO dto) {
         FondoCaja fondo = fondoCajaRepository.findByFecha(dto.fecha())
                 .orElseGet(() -> FondoCaja.builder().fecha(dto.fecha()).build());
         fondo.setMonto(dto.monto());
-        FondoCaja guardado = fondoCajaRepository.save(fondo);
-        return new FondoCajaResponseDTO(guardado.getIdFondoCaja(), guardado.getFecha(), guardado.getMonto(), true);
+        try {
+            FondoCaja guardado = fondoCajaRepository.save(fondo);
+            return new FondoCajaResponseDTO(guardado.getIdFondoCaja(), guardado.getFecha(), guardado.getMonto(), true);
+        } catch (DataIntegrityViolationException e) {
+            // Race condition: otro request insertó el mismo día entre el find y el save
+            FondoCaja existente = fondoCajaRepository.findByFecha(dto.fecha())
+                    .orElseThrow(() -> new BusinessException(
+                            "Error al guardar el fondo de caja", HttpStatus.INTERNAL_SERVER_ERROR));
+            existente.setMonto(dto.monto());
+            FondoCaja guardado = fondoCajaRepository.save(existente);
+            return new FondoCajaResponseDTO(guardado.getIdFondoCaja(), guardado.getFecha(), guardado.getMonto(), true);
+        }
     }
 
     /**
