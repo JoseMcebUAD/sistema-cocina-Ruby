@@ -2,6 +2,7 @@ package com.cocinarubi.presentation.controller;
 
 import com.cocinarubi.aop.SkipAudit;
 import com.cocinarubi.domain.service.JwtDenylistService;
+import com.cocinarubi.domain.service.SesionUnicaJefaService;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.request.LoginRequestDTO;
 import com.cocinarubi.presentation.dto.response.ApiResponse;
@@ -29,13 +30,16 @@ public class AuthController {
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
     private final JwtDenylistService jwtDenylistService;
+    private final SesionUnicaJefaService sesionUnicaJefaService;
 
     public AuthController(AuthenticationManager authenticationManager,
                           JwtService jwtService,
-                          JwtDenylistService jwtDenylistService) {
+                          JwtDenylistService jwtDenylistService,
+                          SesionUnicaJefaService sesionUnicaJefaService) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
         this.jwtDenylistService = jwtDenylistService;
+        this.sesionUnicaJefaService = sesionUnicaJefaService;
     }
 
     @PostMapping("/login")
@@ -44,7 +48,10 @@ public class AuthController {
             Authentication auth = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(dto.nombreUsuario(), dto.contrasena())
             );
-            String token = jwtService.generarToken((UserDetails) auth.getPrincipal());
+            UserDetails principal = (UserDetails) auth.getPrincipal();
+            // Lanza BusinessException(SESION_JEFA_ACTIVA) si ya hay otra sesion JEFA activa
+            sesionUnicaJefaService.validarYRegistrar(principal);
+            String token = jwtService.generarToken(principal);
             return ApiResponse.exito(200, "Login exitoso", token);
         } catch (BadCredentialsException e) {
             throw new BusinessException("Credenciales inválidas", HttpStatus.UNAUTHORIZED);
@@ -67,6 +74,11 @@ public class AuthController {
                 long ttl = Math.max(0,
                         (claims.getExpiration().getTime() - System.currentTimeMillis()) / 1000);
                 if (ttl > 0) jwtDenylistService.revocar(claims.getId(), ttl);
+                // Liberar sesion JEFA si el token pertenecia a ese rol
+                String roles = claims.get("roles", String.class);
+                if (roles != null && roles.contains("ROLE_JEFA_COCINA")) {
+                    sesionUnicaJefaService.liberar(claims.getSubject());
+                }
             }
         } catch (JwtException ignored) {
             // Token invalido/expirado con firma rota: nada que revocar
