@@ -29,6 +29,7 @@ import com.cocinarubi.presentation.strategy.strategyImplementation.PedidoValidat
 import com.cocinarubi.domain.mapper.OfertaMapper;
 import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
+import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -492,6 +493,67 @@ public class PedidoServiceTest {
                 "La lista de tarifas especiales debe seguir vacía");
         verify(tarifaEspecialRepository, never()).findByIsActiveTrue();
         System.out.println("[OK] update sin tarifa previa precioFinal=" + actualizado.getPrecioFinalOrden());
+    }
+
+    // ── Helper: pedido WEB + EFECTIVO ────────────────────────────────────────────
+
+    public PedidoRequestDTO crearDtoWebEfectivo() {
+        PedidoDomicilioDTO domicilioDto = new PedidoDomicilioDTO();
+        domicilioDto.setIdRuta(1);
+        domicilioDto.setDireccion("Calle Falsa 123");
+
+        PedidoRequestDTO dto = new PedidoRequestDTO();
+        dto.setMetodoPagoPrincipal(MetodoPago.EFECTIVO);
+        dto.setTipoPedido(TipoPedido.DOMICILIO);
+        dto.setPedidoCreadoDesde(PedidoCreadoDesde.WEB);
+        dto.setComidas(List.of());
+        dto.setDesayunos(List.of());
+        dto.setBasicos(List.of());
+        dto.setProductosCocina(List.of());
+        dto.setDomicilio(domicilioDto);
+        dto.setSaltarConfirmacion(true);
+        return dto;
+    }
+
+    @Test
+    @DisplayName("save - Pedido WEB+EFECTIVO publica PedidoAutoImpresionJefaEvent con el id del pedido guardado")
+    public void save_webEfectivo_publicaEventoAutoImpresionJefa() {
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(30));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenReturn(PEDIDO_PREPARED);
+
+        pedidoService.save(crearDtoWebEfectivo());
+
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, atLeastOnce()).publishEvent(captor.capture());
+        boolean tieneEventoJefa = captor.getAllValues().stream()
+                .anyMatch(e -> e instanceof PedidoAutoImpresionJefaEvent
+                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == PEDIDO_PREPARED.getIdPedido());
+        assertTrue(tieneEventoJefa, "Debe publicarse PedidoAutoImpresionJefaEvent con el idPedido del pedido guardado");
+        System.out.println("[OK] save WEB+EFECTIVO publicó PedidoAutoImpresionJefaEvent");
+    }
+
+    @Test
+    @DisplayName("save - Pedido WEB+TARJETA NO publica PedidoAutoImpresionJefaEvent")
+    public void save_webTarjeta_noPublicaEventoAutoImpresionJefa() {
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(30));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenReturn(PEDIDO_PREPARED);
+
+        pedidoService.save(crearDtoWebDomicilio()); // TARJETA
+
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+        System.out.println("[OK] save WEB+TARJETA no publicó PedidoAutoImpresionJefaEvent");
+    }
+
+    @Test
+    @DisplayName("save - Pedido COCINA+EFECTIVO NO publica PedidoAutoImpresionJefaEvent")
+    public void save_cocinaEfectivo_noPublicaEventoAutoImpresionJefa() {
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.ZERO);
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenReturn(PEDIDO_PREPARED);
+
+        pedidoService.save(crearDtoMostrador()); // COCINA + EFECTIVO
+
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+        System.out.println("[OK] save COCINA+EFECTIVO no publicó PedidoAutoImpresionJefaEvent");
     }
 
     @Test
