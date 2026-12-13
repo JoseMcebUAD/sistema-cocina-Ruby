@@ -1,6 +1,7 @@
 package com.cocinarubi.domain.service;
 
 import com.cocinarubi.Constants;
+import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.PedidoCreadoDesde;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.dao.TarifaEspecialRepository;
@@ -9,6 +10,7 @@ import com.cocinarubi.domain.entity.PedidoTarifaEspecial;
 import com.cocinarubi.domain.entity.TarifaEspecial;
 import com.cocinarubi.domain.mapper.PedidoMapper;
 import com.cocinarubi.domain.model.OfertaAplicacion;
+import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.request.PedidoMetodoPagoDTO;
@@ -114,6 +116,9 @@ public class PedidoService {
         }
         if (PedidoCreadoDesde.WEB.equals(dto.getPedidoCreadoDesde())) {
             eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+            if (MetodoPago.EFECTIVO.equals(dto.getMetodoPagoPrincipal())) {
+                eventPublisher.publishEvent(new PedidoAutoImpresionJefaEvent(this, guardado.getIdPedido()));
+            }
         }
         return response;
     }

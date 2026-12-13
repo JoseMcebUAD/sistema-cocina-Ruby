@@ -62,7 +62,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void configureMessageBroker(MessageBrokerRegistry registry) {
         // El broker distribuye mensajes a suscriptores en estos prefijos
         // Heartbeat: [servidor→cliente, cliente→servidor] en milisegundos
-        registry.enableSimpleBroker("/pedido-web", "/topic")
+        registry.enableSimpleBroker("/pedido-web", "/topic", "/jefa")
                 .setHeartbeatValue(new long[]{20000, 20000})
                 .setTaskScheduler(heartbeatScheduler());
         // Mensajes dirigidos a @MessageMapping / @SubscribeMapping
