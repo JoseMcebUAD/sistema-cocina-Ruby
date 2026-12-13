@@ -170,7 +170,8 @@ public class SecurityConfig {
                             "/usuario/**",
                             "/auditoria/**",
                             "/estadisticas/**",
-                            "/corte-caja/**"
+                            "/corte-caja/**",
+                            "/fondo-caja/**"
                     ).hasRole("JEFA_COCINA")
 
                     // ── Ambos roles ───────────────────────────────────────

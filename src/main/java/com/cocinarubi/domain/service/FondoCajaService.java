@@ -1,0 +1,92 @@
+package com.cocinarubi.domain.service;
+
+import com.cocinarubi.dao.FondoCajaRepository;
+import com.cocinarubi.dao.FondoCajaSemillaRepository;
+import com.cocinarubi.domain.entity.FondoCaja;
+import com.cocinarubi.domain.entity.FondoCajaSemilla;
+import com.cocinarubi.exception.BusinessException;
+import com.cocinarubi.presentation.dto.request.FondoCajaRequestDTO;
+import com.cocinarubi.presentation.dto.request.FondoCajaSemillaRequestDTO;
+import com.cocinarubi.presentation.dto.response.FondoCajaResponseDTO;
+import com.cocinarubi.presentation.dto.response.FondoCajaSemillaResponseDTO;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Optional;
+
+/**
+ * Lógica de negocio del fondo inicial de caja.
+ * Capa: Service — un registro por día (upsert), semilla configurable como sugerencia de prellenado.
+ */
+@Service
+public class FondoCajaService {
+
+    private static final int ID_SEMILLA = 1;
+    // America/Merida: misma zona que CorteCajaImpresionService para coherencia del "día actual"
+    private static final ZoneId ZONA = ZoneId.of("America/Merida");
+
+    private final FondoCajaRepository fondoCajaRepository;
+    private final FondoCajaSemillaRepository semillaRepository;
+
+    public FondoCajaService(FondoCajaRepository fondoCajaRepository,
+                            FondoCajaSemillaRepository semillaRepository) {
+        this.fondoCajaRepository = fondoCajaRepository;
+        this.semillaRepository = semillaRepository;
+    }
+
+    /**
+     * Devuelve el fondo de una fecha específica.
+     * Si no existe registro, retorna la semilla como monto sugerido con registrado=false (CA5, CA3).
+     */
+    public FondoCajaResponseDTO obtenerPorFecha(LocalDate fecha) {
+        Optional<FondoCaja> opt = fondoCajaRepository.findByFecha(fecha);
+        if (opt.isPresent()) {
+            FondoCaja f = opt.get();
+            return new FondoCajaResponseDTO(f.getIdFondoCaja(), f.getFecha(), f.getMonto(), true);
+        }
+        BigDecimal semilla = obtenerSemilla().monto();
+        return new FondoCajaResponseDTO(null, fecha, semilla, false);
+    }
+
+    /**
+     * Registra o actualiza el fondo del día indicado (CA1, CA2).
+     * Acepta múltiples escrituras el mismo día sin restricción.
+     */
+    public FondoCajaResponseDTO registrarOActualizar(FondoCajaRequestDTO dto) {
+        FondoCaja fondo = fondoCajaRepository.findByFecha(dto.fecha())
+                .orElseGet(() -> FondoCaja.builder().fecha(dto.fecha()).build());
+        fondo.setMonto(dto.monto());
+        FondoCaja guardado = fondoCajaRepository.save(fondo);
+        return new FondoCajaResponseDTO(guardado.getIdFondoCaja(), guardado.getFecha(), guardado.getMonto(), true);
+    }
+
+    /**
+     * Devuelve la semilla actual (CA4 lectura).
+     */
+    public FondoCajaSemillaResponseDTO obtenerSemilla() {
+        FondoCajaSemilla s = semillaRepository.findById(ID_SEMILLA)
+                .orElseThrow(() -> new BusinessException(
+                        "Semilla de fondo de caja no encontrada", HttpStatus.INTERNAL_SERVER_ERROR));
+        return new FondoCajaSemillaResponseDTO(s.getId(), s.getMonto());
+    }
+
+    /**
+     * Actualiza el valor semilla sin afectar fondos ya registrados (CA4 escritura).
+     */
+    public FondoCajaSemillaResponseDTO actualizarSemilla(FondoCajaSemillaRequestDTO dto) {
+        FondoCajaSemilla s = semillaRepository.findById(ID_SEMILLA)
+                .orElseThrow(() -> new BusinessException(
+                        "Semilla de fondo de caja no encontrada", HttpStatus.INTERNAL_SERVER_ERROR));
+        s.setMonto(dto.monto());
+        FondoCajaSemilla guardada = semillaRepository.save(s);
+        return new FondoCajaSemillaResponseDTO(guardada.getId(), guardada.getMonto());
+    }
+
+    /** Devuelve la fecha de hoy en la zona horaria del negocio. */
+    public LocalDate hoy() {
+        return LocalDate.now(ZONA);
+    }
+}

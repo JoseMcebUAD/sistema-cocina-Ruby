@@ -64,6 +64,8 @@ public class AuditoriaParser {
             case "anuncio_producto"   -> describirAnuncioProducto(accion, id);
             case "tarjeta_transferencia"  -> describirTarjetaTransferencia(accion, despues, antes, id);
             case "suscripcion_semanal"    -> describirSuscripcionSemanal(accion, despues, antes, id);
+            case "fondo_caja"             -> describirFondoCaja(accion, despues, id);
+            case "fondo_caja_semilla"     -> describirFondoCajaSemilla(accion, despues, id);
             default                       -> accion + " en " + tabla + (id != null ? " #" + id : "");
         };
     }
@@ -363,6 +365,33 @@ public class AuditoriaParser {
                 yield "Se actualizó la suscripción semanal de '" + cliente + "'";
             }
             case DELETE -> "Se eliminó la suscripción semanal #" + id;
+        };
+    }
+
+    private String describirFondoCaja(TipoOperacion accion, JsonNode despues, Integer id) {
+        return switch (accion) {
+            case POST -> {
+                String fecha = textOrElse(despues, "fecha", "fecha desconocida");
+                String monto = textOrElse(despues, "monto", "0");
+                yield "Se registró el fondo de caja del " + fecha + " ($" + monto + ")";
+            }
+            case PUT -> {
+                String fecha = textOrElse(despues, "fecha", "fecha desconocida");
+                String monto = textOrElse(despues, "monto", "0");
+                yield "Se actualizó el fondo de caja del " + fecha + " ($" + monto + ")";
+            }
+            case DELETE -> "Se eliminó el fondo de caja #" + id;
+        };
+    }
+
+    private String describirFondoCajaSemilla(TipoOperacion accion, JsonNode despues, Integer id) {
+        return switch (accion) {
+            case POST   -> "Se creó la semilla del fondo de caja";
+            case PUT -> {
+                String monto = textOrElse(despues, "monto", "0");
+                yield "Se actualizó la semilla del fondo de caja a $" + monto;
+            }
+            case DELETE -> "Se eliminó la semilla del fondo de caja #" + id;
         };
     }
 

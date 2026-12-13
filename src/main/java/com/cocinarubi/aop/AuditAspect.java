@@ -180,6 +180,7 @@ public class AuditAspect {
             "getIdAnuncioProducto",
             "getIdTarjeta",
             "getIdSuscripcionSemanal",
+            "getIdFondoCaja",
             "getId"
     };
 

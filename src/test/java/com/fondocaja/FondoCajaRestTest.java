@@ -1,0 +1,185 @@
+package com.fondocaja;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.cocinarubi.presentation.security.JwtService;
+import com.cocinarubi.presentation.security.UsuarioDetailsService;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.*;
+import org.springframework.security.core.userdetails.UserDetails;
+
+import java.time.LocalDate;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Tests de integración para el fondo inicial de caja.
+ * Capa: Integración — levanta contexto Spring completo contra DB real.
+ * Los tests corren en orden: el fondo creado en CA1 se reutiliza en CA2 y CA5.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT, classes = com.cocinarubi.Application.class)
+public class FondoCajaRestTest {
+
+    @Autowired private JwtService jwtService;
+    @Autowired private UsuarioDetailsService usuarioDetailsService;
+    @Autowired private TestRestTemplate restTemplate;
+
+    private HttpHeaders jefaHeaders;
+    private HttpHeaders cocinaHeaders;
+    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+
+    // Fecha futura para no colisionar con datos existentes
+    private final String FECHA_TEST = LocalDate.now().plusDays(30).toString();
+
+    @BeforeAll
+    void setUp() {
+        UserDetails jefa = usuarioDetailsService.loadUserByUsername("rubi");
+        jefaHeaders = new HttpHeaders();
+        jefaHeaders.setBearerAuth(jwtService.generarToken(jefa));
+        jefaHeaders.setContentType(MediaType.APPLICATION_JSON);
+
+        UserDetails cocina = usuarioDetailsService.loadUserByUsername("ana");
+        cocinaHeaders = new HttpHeaders();
+        cocinaHeaders.setBearerAuth(jwtService.generarToken(cocina));
+        cocinaHeaders.setContentType(MediaType.APPLICATION_JSON);
+    }
+
+    @Test
+    @Order(1)
+    @DisplayName("CA5 — GET fondo sin registro devuelve 200 con registrado=false y monto=semilla")
+    void obtenerFondo_sinRegistro_retorna200ConRegistradoFalse() throws Exception {
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja?fecha=" + FECHA_TEST, HttpMethod.GET,
+                new HttpEntity<>(jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, res.getStatusCode());
+        JsonNode data = mapper.readTree(res.getBody()).get("data");
+        assertFalse(data.get("registrado").asBoolean(), "Debe ser false si no se registró");
+        assertNotNull(data.get("monto"), "Debe devolver la semilla como monto sugerido");
+        System.out.println("[OK] CA5 sin registro → registrado=false monto=" + data.get("monto").asText());
+    }
+
+    @Test
+    @Order(2)
+    @DisplayName("CA1 — POST fondo nuevo devuelve 201 con registrado=true")
+    void registrarFondo_nuevo_retorna201() throws Exception {
+        String body = """
+                {"fecha": "%s", "monto": 200.00}
+                """.formatted(FECHA_TEST);
+
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja", HttpMethod.POST,
+                new HttpEntity<>(body, jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.CREATED, res.getStatusCode());
+        JsonNode data = mapper.readTree(res.getBody()).get("data");
+        assertTrue(data.get("registrado").asBoolean());
+        assertEquals("200.00", data.get("monto").asText());
+        System.out.println("[OK] CA1 POST → id=" + data.get("idFondoCaja").asInt() + " monto=" + data.get("monto").asText());
+    }
+
+    @Test
+    @Order(3)
+    @DisplayName("CA2 — PUT mismo día devuelve 200 (edición permitida)")
+    void actualizarFondo_mismoDia_retorna200() throws Exception {
+        String body = """
+                {"fecha": "%s", "monto": 350.00}
+                """.formatted(FECHA_TEST);
+
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja", HttpMethod.PUT,
+                new HttpEntity<>(body, jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, res.getStatusCode());
+        JsonNode data = mapper.readTree(res.getBody()).get("data");
+        assertEquals("350.00", data.get("monto").asText());
+        assertTrue(data.get("registrado").asBoolean());
+        System.out.println("[OK] CA2 PUT mismo día → monto=" + data.get("monto").asText());
+    }
+
+    @Test
+    @Order(4)
+    @DisplayName("CA5 — GET fondo con registro devuelve 200 con registrado=true y monto correcto")
+    void obtenerFondo_conRegistro_retorna200ConDatos() throws Exception {
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja?fecha=" + FECHA_TEST, HttpMethod.GET,
+                new HttpEntity<>(jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, res.getStatusCode());
+        JsonNode data = mapper.readTree(res.getBody()).get("data");
+        assertTrue(data.get("registrado").asBoolean());
+        assertEquals("350.00", data.get("monto").asText());
+        System.out.println("[OK] CA5 con registro → registrado=true monto=" + data.get("monto").asText());
+    }
+
+    @Test
+    @Order(5)
+    @DisplayName("CA4 — GET semilla devuelve 200 con monto > 0")
+    void obtenerSemilla_retorna200() throws Exception {
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja/semilla", HttpMethod.GET,
+                new HttpEntity<>(jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, res.getStatusCode());
+        JsonNode data = mapper.readTree(res.getBody()).get("data");
+        assertTrue(data.get("monto").asDouble() > 0, "La semilla debe ser positiva");
+        System.out.println("[OK] CA4 GET semilla → monto=" + data.get("monto").asText());
+    }
+
+    @Test
+    @Order(6)
+    @DisplayName("CA4 — PUT semilla actualiza sin afectar fondos existentes")
+    void actualizarSemilla_retorna200YNoAfectaFondos() throws Exception {
+        String body = """
+                {"monto": 200.00}
+                """;
+
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja/semilla", HttpMethod.PUT,
+                new HttpEntity<>(body, jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, res.getStatusCode());
+        JsonNode data = mapper.readTree(res.getBody()).get("data");
+        assertEquals("200.00", data.get("monto").asText());
+
+        // El fondo del día de test sigue con su monto original
+        ResponseEntity<String> fondoRes = restTemplate.exchange(
+                "/fondo-caja?fecha=" + FECHA_TEST, HttpMethod.GET,
+                new HttpEntity<>(jefaHeaders), String.class);
+        JsonNode fondo = mapper.readTree(fondoRes.getBody()).get("data");
+        assertEquals("350.00", fondo.get("monto").asText(), "El fondo existente no debe cambiar");
+        System.out.println("[OK] CA4 PUT semilla → nueva semilla=200, fondo previo intacto=350");
+
+        // Restaurar semilla a 150 para no afectar otros tests
+        restTemplate.exchange("/fondo-caja/semilla", HttpMethod.PUT,
+                new HttpEntity<>("{\"monto\": 150.00}", jefaHeaders), String.class);
+    }
+
+    @Test
+    @Order(7)
+    @DisplayName("CA6 — sin token devuelve 401")
+    void sinToken_retorna401() {
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja?fecha=" + FECHA_TEST, HttpMethod.GET,
+                new HttpEntity<>(new HttpHeaders()), String.class);
+        assertEquals(HttpStatus.UNAUTHORIZED, res.getStatusCode());
+        System.out.println("[OK] CA6 sin token → 401");
+    }
+
+    @Test
+    @Order(8)
+    @DisplayName("CA6 — rol COCINA devuelve 403")
+    void rolCocina_retorna403() {
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja?fecha=" + FECHA_TEST, HttpMethod.GET,
+                new HttpEntity<>(cocinaHeaders), String.class);
+        assertEquals(HttpStatus.FORBIDDEN, res.getStatusCode());
+        System.out.println("[OK] CA6 rol COCINA → 403");
+    }
+}
