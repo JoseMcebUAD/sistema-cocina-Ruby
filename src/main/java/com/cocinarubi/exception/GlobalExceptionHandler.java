@@ -15,6 +15,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -39,6 +40,13 @@ public class GlobalExceptionHandler {
         errorLogService.registrar(request.getRequestURI(), request.getMethod(), ex, extraerIdUsuario());
         return ResponseEntity.badRequest()
                 .body(ApiResponse.error(400, "JSON inválido o tipo de dato incorrecto en la solicitud"));
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiResponse<Void>> manejarParametroFaltante(
+            MissingServletRequestParameterException ex) {
+        return ResponseEntity.badRequest()
+                .body(ApiResponse.error(400, "Parámetro requerido ausente: '" + ex.getParameterName() + "'"));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

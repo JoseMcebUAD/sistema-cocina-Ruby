@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Optional;
@@ -46,7 +47,7 @@ public class FondoCajaService {
         Optional<FondoCaja> opt = fondoCajaRepository.findByFecha(fecha);
         if (opt.isPresent()) {
             FondoCaja f = opt.get();
-            return new FondoCajaResponseDTO(f.getIdFondoCaja(), f.getFecha(), f.getMonto(), true);
+            return new FondoCajaResponseDTO(f.getIdFondoCaja(), f.getFecha(), escala2(f.getMonto()), true);
         }
         BigDecimal semilla = obtenerSemilla().monto();
         return new FondoCajaResponseDTO(null, fecha, semilla, false);
@@ -65,7 +66,7 @@ public class FondoCajaService {
         fondo.setMonto(dto.monto());
         try {
             FondoCaja guardado = fondoCajaRepository.save(fondo);
-            return new FondoCajaResponseDTO(guardado.getIdFondoCaja(), guardado.getFecha(), guardado.getMonto(), true);
+            return new FondoCajaResponseDTO(guardado.getIdFondoCaja(), guardado.getFecha(), escala2(guardado.getMonto()), true);
         } catch (DataIntegrityViolationException e) {
             // Race condition: otro request insertó el mismo día entre el find y el save
             FondoCaja existente = fondoCajaRepository.findByFecha(dto.fecha())
@@ -73,7 +74,7 @@ public class FondoCajaService {
                             "Error al guardar el fondo de caja", HttpStatus.INTERNAL_SERVER_ERROR));
             existente.setMonto(dto.monto());
             FondoCaja guardado = fondoCajaRepository.save(existente);
-            return new FondoCajaResponseDTO(guardado.getIdFondoCaja(), guardado.getFecha(), guardado.getMonto(), true);
+            return new FondoCajaResponseDTO(guardado.getIdFondoCaja(), guardado.getFecha(), escala2(guardado.getMonto()), true);
         }
     }
 
@@ -84,7 +85,7 @@ public class FondoCajaService {
         FondoCajaSemilla s = semillaRepository.findById(ID_SEMILLA)
                 .orElseThrow(() -> new BusinessException(
                         "Semilla de fondo de caja no encontrada", HttpStatus.INTERNAL_SERVER_ERROR));
-        return new FondoCajaSemillaResponseDTO(s.getId(), s.getMonto());
+        return new FondoCajaSemillaResponseDTO(s.getId(), escala2(s.getMonto()));
     }
 
     /**
@@ -96,11 +97,15 @@ public class FondoCajaService {
                         "Semilla de fondo de caja no encontrada", HttpStatus.INTERNAL_SERVER_ERROR));
         s.setMonto(dto.monto());
         FondoCajaSemilla guardada = semillaRepository.save(s);
-        return new FondoCajaSemillaResponseDTO(guardada.getId(), guardada.getMonto());
+        return new FondoCajaSemillaResponseDTO(guardada.getId(), escala2(guardada.getMonto()));
     }
 
     /** Devuelve la fecha de hoy en la zona horaria del negocio. */
     public LocalDate hoy() {
         return LocalDate.now(ZONA);
+    }
+
+    private BigDecimal escala2(BigDecimal v) {
+        return v.setScale(2, RoundingMode.HALF_UP);
     }
 }

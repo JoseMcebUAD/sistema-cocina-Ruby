@@ -26,7 +26,7 @@ public class SesionUnicaJefaRestTest {
     private static final String JEFA_USER = "rubi";
     private static final String JEFA_PASS = "1234";       // TODO: ajustar si difiere en la DB de test
     private static final String COCINA_USER = "ana";
-    private static final String COCINA_PASS = "1234";     // TODO: ajustar si difiere en la DB de test
+    private static final String COCINA_PASS = "4321";
 
     @Autowired private TestRestTemplate restTemplate;
 

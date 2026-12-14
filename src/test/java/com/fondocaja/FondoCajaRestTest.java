@@ -3,6 +3,7 @@ package com.fondocaja;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.cocinarubi.dao.FondoCajaRepository;
 import com.cocinarubi.presentation.security.JwtService;
 import com.cocinarubi.presentation.security.UsuarioDetailsService;
 import org.junit.jupiter.api.*;
@@ -12,6 +13,7 @@ import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.*;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -29,6 +31,7 @@ public class FondoCajaRestTest {
     @Autowired private JwtService jwtService;
     @Autowired private UsuarioDetailsService usuarioDetailsService;
     @Autowired private TestRestTemplate restTemplate;
+    @Autowired private FondoCajaRepository fondoCajaRepository;
 
     private HttpHeaders jefaHeaders;
     private HttpHeaders cocinaHeaders;
@@ -48,6 +51,12 @@ public class FondoCajaRestTest {
         cocinaHeaders = new HttpHeaders();
         cocinaHeaders.setBearerAuth(jwtService.generarToken(cocina));
         cocinaHeaders.setContentType(MediaType.APPLICATION_JSON);
+
+        // Limpia registros que puedan haber quedado de ejecuciones previas
+        fondoCajaRepository.findByFecha(LocalDate.parse(FECHA_TEST))
+                .ifPresent(fondoCajaRepository::delete);
+        fondoCajaRepository.findByFecha(LocalDate.now().plusDays(60))
+                .ifPresent(fondoCajaRepository::delete);
     }
 
     @Test
@@ -80,7 +89,7 @@ public class FondoCajaRestTest {
         assertEquals(HttpStatus.CREATED, res.getStatusCode());
         JsonNode data = mapper.readTree(res.getBody()).get("data");
         assertTrue(data.get("registrado").asBoolean());
-        assertEquals("200.00", data.get("monto").asText());
+        assertEquals(0, new BigDecimal("200.00").compareTo(data.get("monto").decimalValue()));
         System.out.println("[OK] CA1 POST → id=" + data.get("idFondoCaja").asInt() + " monto=" + data.get("monto").asText());
     }
 
@@ -98,7 +107,7 @@ public class FondoCajaRestTest {
 
         assertEquals(HttpStatus.OK, res.getStatusCode());
         JsonNode data = mapper.readTree(res.getBody()).get("data");
-        assertEquals("350.00", data.get("monto").asText());
+        assertEquals(0, new BigDecimal("350.00").compareTo(data.get("monto").decimalValue()));
         assertTrue(data.get("registrado").asBoolean());
         System.out.println("[OK] CA2 PUT mismo día → monto=" + data.get("monto").asText());
     }
@@ -114,7 +123,7 @@ public class FondoCajaRestTest {
         assertEquals(HttpStatus.OK, res.getStatusCode());
         JsonNode data = mapper.readTree(res.getBody()).get("data");
         assertTrue(data.get("registrado").asBoolean());
-        assertEquals("350.00", data.get("monto").asText());
+        assertEquals(0, new BigDecimal("350.00").compareTo(data.get("monto").decimalValue()));
         System.out.println("[OK] CA5 con registro → registrado=true monto=" + data.get("monto").asText());
     }
 
@@ -146,14 +155,15 @@ public class FondoCajaRestTest {
 
         assertEquals(HttpStatus.OK, res.getStatusCode());
         JsonNode data = mapper.readTree(res.getBody()).get("data");
-        assertEquals("200.00", data.get("monto").asText());
+        assertEquals(0, new BigDecimal("200.00").compareTo(data.get("monto").decimalValue()));
 
         // El fondo del día de test sigue con su monto original
         ResponseEntity<String> fondoRes = restTemplate.exchange(
                 "/fondo-caja?fecha=" + FECHA_TEST, HttpMethod.GET,
                 new HttpEntity<>(jefaHeaders), String.class);
         JsonNode fondo = mapper.readTree(fondoRes.getBody()).get("data");
-        assertEquals("350.00", fondo.get("monto").asText(), "El fondo existente no debe cambiar");
+        assertEquals(0, new BigDecimal("350.00").compareTo(fondo.get("monto").decimalValue()),
+                "El fondo existente no debe cambiar");
         System.out.println("[OK] CA4 PUT semilla → nueva semilla=200, fondo previo intacto=350");
 
         // Restaurar semilla a 150 para no afectar otros tests
@@ -242,7 +252,7 @@ public class FondoCajaRestTest {
 
         assertEquals(HttpStatus.CREATED, res.getStatusCode());
         JsonNode data = mapper.readTree(res.getBody()).get("data");
-        assertEquals("500.00", data.get("monto").asText());
+        assertEquals(0, new BigDecimal("500.00").compareTo(data.get("monto").decimalValue()));
         assertTrue(data.get("registrado").asBoolean());
         System.out.println("[OK] POST upsert sobre existente → monto=" + data.get("monto").asText());
     }
