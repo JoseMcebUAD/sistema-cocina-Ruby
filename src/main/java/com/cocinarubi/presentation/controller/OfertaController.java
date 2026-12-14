@@ -86,6 +86,12 @@ public class OfertaController {
                 menuWebService.getOfertasParaWeb(tipoPedido)));
     }
 
+    /**
+     * @deprecated Sin uso activo. Los operadores usan {@code GET /oferta/disponibles-cocina?tipoPedido=}
+     * para ver las ofertas disponibles y las seleccionan explícitamente desde el modal (Mobile Pedidos HU01 / CARD-15).
+     * La auto-detección greedy fue desactivada en CARD-16.
+     */
+    @Deprecated
     @PostMapping("/preview-pedido")
     public ResponseEntity<ApiResponse<List<OfertaPreviewResponseDTO>>> previewPedido(
             @RequestBody OfertaPreviewRequestDTO dto) {

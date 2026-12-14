@@ -23,12 +23,16 @@ import java.util.stream.Collectors;
  * Calcula en memoria qué {@link Oferta}s aplicarían sobre un carrito en construcción,
  * sin persistir ningún dato.
  *
- * <p>Reutiliza exactamente {@link OfertaMatcherService#detectar} para garantizar que
- * el resultado del preview coincida con lo que el save aplicaría al confirmar el pedido.
- * IDs inexistentes en catálogo se ignoran silenciosamente.</p>
+ * <p><strong>Sin uso activo.</strong> Con la introducción del flujo de selección explícita
+ * (Web HU21 / Mobile Pedidos HU01), el cliente/operador elige las ofertas desde un modal
+ * usando {@code GET /web/ofertas} o {@code GET /oferta/disponibles-cocina}. La auto-detección
+ * greedy que implementa esta clase dejó de usarse en el save (CARD-16) y los endpoints que la
+ * exponen ({@code POST /web/ofertas/preview}, {@code POST /oferta/preview-pedido}) no forman
+ * parte del flujo actual. Puede retomarse si se reintroduce detección automática.</p>
  *
  * <p>Capa: Service — lógica de preview de ofertas.</p>
  */
+@Deprecated
 @Service
 public class OfertaPreviewService {
 

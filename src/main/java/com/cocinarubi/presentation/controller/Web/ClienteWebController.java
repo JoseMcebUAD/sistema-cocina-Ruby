@@ -177,7 +177,12 @@ public class ClienteWebController {
                 menuWebService.getOfertasParaWeb(tipoPedido)));
     }
 
-    // Calcula las ofertas que aplicarían al carrito actual sin persistir nada
+    /**
+     * @deprecated Sin uso activo. El carrito web usa {@code GET /web/ofertas?tipoPedido=}
+     * para listar las ofertas disponibles y el cliente las selecciona explícitamente (Web HU21 / CARD-14).
+     * La auto-detección greedy fue desactivada en CARD-16.
+     */
+    @Deprecated
     @PostMapping("/ofertas/preview")
     public ResponseEntity<ApiResponse<List<OfertaPreviewResponseDTO>>> previewOfertas(
             @RequestBody OfertaPreviewRequestDTO dto) {
