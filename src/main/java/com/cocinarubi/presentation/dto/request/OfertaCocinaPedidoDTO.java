@@ -10,11 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Permite al operador de cocina indicar explícitamente qué oferta se aplica
- * y qué productos del pedido entran en ella.
- *
- * <p>Para el canal WEB esta información se omite: el backend auto-detecta
- * las ofertas aplicables. Para COCINA se envía en {@code PedidoRequestDTO.ofertas}.</p>
+ * Permite indicar explícitamente qué oferta se aplica y qué productos del pedido entran en ella.
+ * Usada tanto por COCINA (selección del operador) como por WEB (selección del cliente en el modal).
+ * Se envía dentro de {@code PedidoRequestDTO.ofertas}.
  */
 public class OfertaCocinaPedidoDTO {
 

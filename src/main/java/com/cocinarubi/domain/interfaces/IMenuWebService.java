@@ -1,6 +1,10 @@
 package com.cocinarubi.domain.interfaces;
 
+import com.cocinarubi.DBConstants.TipoPedido;
 import com.cocinarubi.presentation.dto.response.MenuWebResponseDTO;
+import com.cocinarubi.presentation.dto.response.OfertaMenuDTO;
+
+import java.util.List;
 
 /**
  * Contrato del servicio de menú web.
@@ -14,4 +18,10 @@ public interface IMenuWebService {
      * Las categorías sin productos disponibles no aparecen en la respuesta.
      */
     MenuWebResponseDTO getMenu();
+
+    /**
+     * Retorna las ofertas activas disponibles para el tipo de pedido indicado.
+     * Ofertas sin restricción de tipo ({@code tiposPedidoRestriccion} vacío) aplican a cualquier tipo.
+     */
+    List<OfertaMenuDTO> getOfertasParaWeb(TipoPedido tipoPedido);
 }

@@ -1,6 +1,8 @@
 package com.cocinarubi.presentation.controller.Web;
 
+import com.cocinarubi.DBConstants.TipoPedido;
 import com.cocinarubi.domain.entity.Cliente;
+import com.cocinarubi.domain.interfaces.IMenuWebService;
 import com.cocinarubi.domain.interfaces.web.IClienteWebService;
 import com.cocinarubi.domain.interfaces.web.SesionWebResult;
 import com.cocinarubi.domain.service.CodigoClienteService;
@@ -11,6 +13,7 @@ import com.cocinarubi.presentation.dto.request.OfertaPreviewRequestDTO;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
 import com.cocinarubi.presentation.dto.response.ApiResponse;
 import com.cocinarubi.presentation.dto.response.CodigoClienteResponseDTO;
+import com.cocinarubi.presentation.dto.response.OfertaMenuDTO;
 import com.cocinarubi.presentation.dto.response.OfertaPreviewResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
@@ -42,15 +45,18 @@ public class ClienteWebController {
     private final PedidoWebService pedidoWebService;
     private final CodigoClienteService codigoClienteService;
     private final OfertaPreviewService ofertaPreviewService;
+    private final IMenuWebService menuWebService;
 
     public ClienteWebController(IClienteWebService clienteWebService,
                                 PedidoWebService pedidoWebService,
                                 CodigoClienteService codigoClienteService,
-                                OfertaPreviewService ofertaPreviewService) {
+                                OfertaPreviewService ofertaPreviewService,
+                                IMenuWebService menuWebService) {
         this.clienteWebService = clienteWebService;
         this.pedidoWebService = pedidoWebService;
         this.codigoClienteService = codigoClienteService;
         this.ofertaPreviewService = ofertaPreviewService;
+        this.menuWebService = menuWebService;
     }
 
     // Inicia o recupera la sesión del cliente; prioriza la cookie existente sobre el UUID del body y la genera si no hay ninguno
@@ -161,6 +167,14 @@ public class ClienteWebController {
             @Valid @RequestBody PedidoRequestDTO dto) {
         return ResponseEntity.ok(ApiResponse.exito(200, "Pedido actualizado correctamente",
                 pedidoWebService.update(id, dto)));
+    }
+
+    // Retorna las ofertas activas disponibles para el tipo de pedido indicado
+    @GetMapping("/ofertas")
+    public ResponseEntity<ApiResponse<List<OfertaMenuDTO>>> ofertas(
+            @RequestParam TipoPedido tipoPedido) {
+        return ResponseEntity.ok(ApiResponse.exito(200, "Ofertas obtenidas correctamente",
+                menuWebService.getOfertasParaWeb(tipoPedido)));
     }
 
     // Calcula las ofertas que aplicarían al carrito actual sin persistir nada

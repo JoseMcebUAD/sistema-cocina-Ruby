@@ -60,7 +60,7 @@ public class PedidoRequestDTO {
     @JsonProperty("combos")
     private List<ComboPedidoDTO> combos = new ArrayList<>();
 
-    /** Solo canal COCINA: permite indicar explícitamente las ofertas a aplicar. WEB las detecta automáticamente. */
+    /** Ofertas seleccionadas explícitamente por COCINA o WEB. Lista vacía = sin ofertas. */
     @Valid
     @JsonProperty("ofertas")
     private List<OfertaCocinaPedidoDTO> ofertas = new ArrayList<>();

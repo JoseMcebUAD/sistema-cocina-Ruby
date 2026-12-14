@@ -3,6 +3,7 @@ package com.cocinarubi.domain.service.web;
 import com.cocinarubi.DBConstants.Estatus;
 import com.cocinarubi.DBConstants.TipoCatalogoProducto;
 import com.cocinarubi.DBConstants.TipoComida;
+import com.cocinarubi.DBConstants.TipoPedido;
 import com.cocinarubi.dao.ArchivoRepository;
 import com.cocinarubi.dao.BasicoRepository;
 import com.cocinarubi.dao.ComidaRepository;
@@ -170,6 +171,52 @@ public class MenuWebService implements IMenuWebService {
                 .collect(Collectors.toList());
 
         return new MenuWebResponseDTO(comidas, basicos, desayunos, combos, categorias, complementos, anuncios, ofertas);
+    }
+
+    /**
+     * Retorna las ofertas activas disponibles para el tipo de pedido indicado,
+     * con descripciones de línea ya resueltas a texto legible.
+     * Ofertas sin restricción de tipo aplican a cualquier {@link TipoPedido}.
+     */
+    @Override
+    public List<OfertaMenuDTO> getOfertasParaWeb(TipoPedido tipoPedido) {
+        List<OfertaResponseDTO> activas = ofertaService.findActivas();
+        if (activas.isEmpty()) return List.of();
+
+        // Filtra por tipoPedido: set vacío = sin restricción (aplica a todos)
+        List<OfertaResponseDTO> filtradas = activas.stream()
+                .filter(o -> o.getTiposPedidoRestriccion() == null
+                          || o.getTiposPedidoRestriccion().isEmpty()
+                          || o.getTiposPedidoRestriccion().contains(tipoPedido))
+                .toList();
+
+        if (filtradas.isEmpty()) return List.of();
+
+        // Mapas id→nombre para resolver descripciones de línea sin queries extra
+        List<Comida> comidaEntities = comidaRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE);
+        List<Basico> basicoEntities = basicoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE);
+        List<ProductoCocina> pcEntities = productoCocinaRepository
+                .findDisponiblesOrdenadosConCategoria(Estatus.DISPONIBLE);
+        List<ComboResponseDTO> combos = comboService.findDisponibles();
+
+        Map<Integer, String> nombrePorComida = comidaEntities.stream()
+                .collect(Collectors.toMap(Comida::getIdComida, Comida::getNombreComida));
+        Map<Integer, String> nombrePorBasico = basicoEntities.stream()
+                .collect(Collectors.toMap(Basico::getIdBasico, b -> b.getComida().getNombreComida()));
+        Map<Integer, String> nombrePorCombo = combos.stream()
+                .collect(Collectors.toMap(ComboResponseDTO::getIdCombo, ComboResponseDTO::getDescripcion));
+        Map<Integer, String> nombrePorProducto = pcEntities.stream()
+                .collect(Collectors.toMap(ProductoCocina::getIdProductoCocina, ProductoCocina::getNombreProducto));
+        Map<Integer, String> nombrePorCategoria = pcEntities.stream()
+                .collect(Collectors.toMap(
+                        pc -> pc.getCategoria().getIdCategoria(),
+                        pc -> pc.getCategoria().getNombre(),
+                        (a, b) -> a));
+
+        return filtradas.stream()
+                .map(o -> toOfertaMenuDTO(o, nombrePorComida, nombrePorBasico, nombrePorCombo,
+                        nombrePorProducto, nombrePorCategoria))
+                .collect(Collectors.toList());
     }
 
     // ── Helpers de portadas ───────────────────────────────────────────────────────

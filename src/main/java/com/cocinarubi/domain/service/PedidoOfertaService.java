@@ -86,6 +86,12 @@ public class PedidoOfertaService {
                                 "La oferta '" + oferta.getNombre() + "' no está vigente en la fecha actual",
                                 HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
                     }
+                    if (!oferta.estaDisponiblePara(dto.getTipoPedido())) {
+                        throw new BusinessException(
+                                "La oferta '" + oferta.getNombre() + "' no aplica para pedidos de tipo "
+                                        + dto.getTipoPedido(),
+                                HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
+                    }
                     return oferta;
                 })
                 .toList();
@@ -101,16 +107,43 @@ public class PedidoOfertaService {
     /**
      * Canal WEB — selección explícita pre-armada por el cliente en el modal.
      *
-     * <p>La auto-detección greedy ({@link OfertaMatcherService#detectar}) fue desactivada
-     * en CARD-16: las ofertas WEB ahora deben llegar pre-seleccionadas en {@code dto.getOfertas()},
-     * igual que el canal COCINA. CARD-14 implementará la rama explícita usando ese campo.</p>
+     * <p>Mismo flujo que {@link #detectarCocina}, con la validación adicional de
+     * {@code estaDisponiblePara}: el cliente solo puede aplicar ofertas que apliquen
+     * al tipo de pedido que eligió (PICK_UP, DOMICILIO, MOSTRADOR).</p>
      *
-     * @return lista vacía hasta que CARD-14 implemente la selección explícita WEB.
+     * <p>Si el cliente no seleccionó ninguna oferta, devuelve lista vacía.</p>
      */
     private List<OfertaAplicacion> detectarWeb(Pedido pedido, PedidoRequestDTO dto) {
-        // CARD-14: cuando dto.getOfertas() no esté vacío, procesar selección explícita aquí
-        // (misma ruta que detectarCocina pero con validación de estaDisponiblePara tipoPedido)
-        return List.of();
+        if (dto.getOfertas().isEmpty()) return List.of();
+
+        LocalDate hoy = LocalDate.now(Constants.ZONA_MERIDA);
+        List<Oferta> ofertasOrdenadas = dto.getOfertas().stream()
+                .map(o -> {
+                    Oferta oferta = ofertaRepository.findByIdConLineas(o.getIdOferta())
+                            .orElseThrow(() -> new BusinessException(
+                                    "Oferta #" + o.getIdOferta() + " no encontrada",
+                                    HttpStatus.NOT_FOUND));
+                    if (!oferta.estaVigente(hoy)) {
+                        throw new BusinessException(
+                                "La oferta '" + oferta.getNombre() + "' no está vigente en la fecha actual",
+                                HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
+                    }
+                    if (!oferta.estaDisponiblePara(dto.getTipoPedido())) {
+                        throw new BusinessException(
+                                "La oferta '" + oferta.getNombre() + "' no aplica para pedidos de tipo "
+                                        + dto.getTipoPedido(),
+                                HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
+                    }
+                    return oferta;
+                })
+                .toList();
+        return ofertaMatcher.aplicarCocina(
+                dto.getOfertas(),
+                ofertasOrdenadas,
+                pedido.getComidasPedido(),
+                pedido.getProductosCocina(),
+                pedido.getBasicosPedido(),
+                pedido.getCombosPedido());
     }
 
     /**
