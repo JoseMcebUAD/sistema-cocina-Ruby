@@ -50,14 +50,6 @@ public class SesionUnicaJefaService {
 
         if (Boolean.TRUE.equals(registrada)) return;
 
-        // La clave ya existe: comparar si es el mismo usuario (reconexion)
-        String titular = redis.opsForValue().get(CLAVE_SESION);
-        if (username.equals(titular)) {
-            // Mismo usuario reconectando — refrescar TTL y permitir
-            redis.expire(CLAVE_SESION, TTL_JEFA);
-            return;
-        }
-
         throw new BusinessException(
                 "Ya existe una sesión activa con el rol JEFA. Cierra la sesión anterior para continuar.",
                 HttpStatus.CONFLICT,
