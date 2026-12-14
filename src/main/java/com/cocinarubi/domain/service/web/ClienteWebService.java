@@ -221,7 +221,12 @@ public class ClienteWebService implements IClienteWebService {
                 .activo(true)
                 .fechaCreacion(LocalDateTime.now())
                 .build();
-        cuenta = cuentaClienteWebRepository.save(cuenta);
+        try {
+            cuenta = cuentaClienteWebRepository.save(cuenta);
+        } catch (DataIntegrityViolationException e) {
+            // Condición de carrera: request concurrente insertó el mismo correo antes que esta.
+            throw new BusinessException("Ya existe una cuenta con ese correo", HttpStatus.CONFLICT);
+        }
 
         // Reclama los pedidos del dispositivo para esta nueva cuenta (AFTER_COMMIT via evento)
         if (dto.getUuidCliente() != null && !dto.getUuidCliente().isBlank()) {
