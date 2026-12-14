@@ -41,13 +41,20 @@ public class FondoCajaService {
 
     /**
      * Devuelve el fondo de una fecha específica.
-     * Si no existe registro, retorna la semilla como monto sugerido con registrado=false (CA5, CA3).
+     * Prioridad: (1) fondo del día solicitado con registrado=true;
+     * (2) fondo del día anterior más próximo con registrado=false (CA3, prellenado);
+     * (3) semilla con registrado=false si no existe ningún día anterior.
      */
     public FondoCajaResponseDTO obtenerPorFecha(LocalDate fecha) {
         Optional<FondoCaja> opt = fondoCajaRepository.findByFecha(fecha);
         if (opt.isPresent()) {
             FondoCaja f = opt.get();
             return new FondoCajaResponseDTO(f.getIdFondoCaja(), f.getFecha(), escala2(f.getMonto()), true);
+        }
+        // Prellenar con el fondo del día anterior más próximo (CA3)
+        Optional<FondoCaja> anterior = fondoCajaRepository.findFirstByFechaLessThanOrderByFechaDesc(fecha);
+        if (anterior.isPresent()) {
+            return new FondoCajaResponseDTO(null, fecha, escala2(anterior.get().getMonto()), false);
         }
         BigDecimal semilla = obtenerSemilla().monto();
         return new FondoCajaResponseDTO(null, fecha, semilla, false);

@@ -9,4 +9,6 @@ import java.util.Optional;
 public interface FondoCajaRepository extends JpaRepository<FondoCaja, Integer> {
 
     Optional<FondoCaja> findByFecha(LocalDate fecha);
+
+    Optional<FondoCaja> findFirstByFechaLessThanOrderByFechaDesc(LocalDate fecha);
 }
