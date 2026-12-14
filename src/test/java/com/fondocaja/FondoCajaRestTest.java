@@ -57,6 +57,8 @@ public class FondoCajaRestTest {
                 .ifPresent(fondoCajaRepository::delete);
         fondoCajaRepository.findByFecha(LocalDate.now().plusDays(60))
                 .ifPresent(fondoCajaRepository::delete);
+        fondoCajaRepository.findByFecha(LocalDate.now().plusDays(90))
+                .ifPresent(fondoCajaRepository::delete);
     }
 
     @Test
@@ -255,5 +257,51 @@ public class FondoCajaRestTest {
         assertEquals(0, new BigDecimal("500.00").compareTo(data.get("monto").decimalValue()));
         assertTrue(data.get("registrado").asBoolean());
         System.out.println("[OK] POST upsert sobre existente → monto=" + data.get("monto").asText());
+    }
+
+    @Test
+    @Order(13)
+    @DisplayName("CA3 — sin registro hoy pero con fondo anterior retorna el último monto con registrado=false")
+    void obtenerFondo_sinRegistroHoy_retornaFondoDiaAnterior() throws Exception {
+        LocalDate fechaAnterior = LocalDate.now().plusDays(90);
+        LocalDate fechaConsulta = fechaAnterior.plusDays(1);
+
+        restTemplate.exchange("/fondo-caja", HttpMethod.POST,
+                new HttpEntity<>("""
+                        {"fecha": "%s", "monto": 777.00}
+                        """.formatted(fechaAnterior), jefaHeaders), String.class);
+
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja?fecha=" + fechaConsulta, HttpMethod.GET,
+                new HttpEntity<>(jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, res.getStatusCode());
+        JsonNode data = mapper.readTree(res.getBody()).get("data");
+        assertFalse(data.get("registrado").asBoolean(), "El día consultado no tiene fondo registrado");
+        assertEquals(0, new BigDecimal("777.00").compareTo(data.get("monto").decimalValue()),
+                "Debe retornar el monto del día anterior más próximo");
+        System.out.println("[OK] CA3 día anterior → monto=777.00 registrado=false");
+    }
+
+    @Test
+    @Order(14)
+    @DisplayName("CA3 (fallback) — sin fondo en ningún día anterior retorna la semilla con registrado=false")
+    void obtenerFondo_sinRegistroNiDiasAnteriores_retornaSemilla() throws Exception {
+        // 2025-01-01 es anterior al inicio del sistema — garantiza que no hay fondo previo
+        ResponseEntity<String> semiRes = restTemplate.exchange(
+                "/fondo-caja/semilla", HttpMethod.GET,
+                new HttpEntity<>(jefaHeaders), String.class);
+        BigDecimal semilla = mapper.readTree(semiRes.getBody()).get("data").get("monto").decimalValue();
+
+        ResponseEntity<String> res = restTemplate.exchange(
+                "/fondo-caja?fecha=2025-01-01", HttpMethod.GET,
+                new HttpEntity<>(jefaHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, res.getStatusCode());
+        JsonNode data = mapper.readTree(res.getBody()).get("data");
+        assertFalse(data.get("registrado").asBoolean());
+        assertEquals(0, semilla.compareTo(data.get("monto").decimalValue()),
+                "Sin fondos previos debe retornar la semilla");
+        System.out.println("[OK] CA3 fallback sin días anteriores → monto=semilla=" + data.get("monto").asText());
     }
 }
