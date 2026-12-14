@@ -205,4 +205,35 @@ public class OfertaRestTest {
                 new HttpEntity<>(authHeaders), String.class);
         System.out.println("[OK] POST oferta con restricción → tiposPedidoRestriccion=[DOMICILIO]");
     }
+
+    @Test @Order(10)
+    @DisplayName("GET /oferta/disponibles-cocina?tipoPedido=MOSTRADOR → 200, array de OfertaMenuDTO")
+    void disponiblesCocina_retornaListaFiltrada() throws Exception {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/oferta/disponibles-cocina?tipoPedido=MOSTRADOR", HttpMethod.GET,
+                new HttpEntity<>(authHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertTrue(data.isArray(), "data debe ser un array");
+        // Verificar estructura de cada OfertaMenuDTO
+        for (JsonNode oferta : data) {
+            assertTrue(oferta.has("idOferta"), "cada oferta debe tener idOferta");
+            assertTrue(oferta.has("nombre"), "cada oferta debe tener nombre");
+            assertTrue(oferta.has("precioOferta"), "cada oferta debe tener precioOferta");
+            assertTrue(oferta.has("lineas"), "cada oferta debe tener lineas");
+        }
+        System.out.println("[OK] GET /oferta/disponibles-cocina?tipoPedido=MOSTRADOR → "
+                + data.size() + " oferta(s)");
+    }
+
+    @Test @Order(11)
+    @DisplayName("GET /oferta/disponibles-cocina sin token → 401")
+    void disponiblesCocina_sinToken_retorna401() {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/oferta/disponibles-cocina?tipoPedido=MOSTRADOR", HttpMethod.GET,
+                new HttpEntity<>(new HttpHeaders()), String.class);
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
+        System.out.println("[OK] GET /oferta/disponibles-cocina sin token → 401");
+    }
 }

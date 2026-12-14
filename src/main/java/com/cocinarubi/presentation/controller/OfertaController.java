@@ -1,10 +1,13 @@
 package com.cocinarubi.presentation.controller;
 
+import com.cocinarubi.DBConstants.TipoPedido;
+import com.cocinarubi.domain.interfaces.IMenuWebService;
 import com.cocinarubi.domain.service.OfertaPreviewService;
 import com.cocinarubi.domain.service.OfertaService;
 import com.cocinarubi.presentation.dto.request.OfertaPreviewRequestDTO;
 import com.cocinarubi.presentation.dto.request.OfertaRequestDTO;
 import com.cocinarubi.presentation.dto.response.ApiResponse;
+import com.cocinarubi.presentation.dto.response.OfertaMenuDTO;
 import com.cocinarubi.presentation.dto.response.OfertaPreviewResponseDTO;
 import com.cocinarubi.presentation.dto.response.OfertaResponseDTO;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,11 +29,14 @@ public class OfertaController {
 
     private final OfertaService ofertaService;
     private final OfertaPreviewService ofertaPreviewService;
+    private final IMenuWebService menuWebService;
 
     public OfertaController(OfertaService ofertaService,
-                             OfertaPreviewService ofertaPreviewService) {
+                             OfertaPreviewService ofertaPreviewService,
+                             IMenuWebService menuWebService) {
         this.ofertaService = ofertaService;
         this.ofertaPreviewService = ofertaPreviewService;
+        this.menuWebService = menuWebService;
     }
 
     @GetMapping
@@ -70,6 +76,14 @@ public class OfertaController {
                                        @RequestParam(defaultValue = "false") boolean saltarConfirmacion) {
         ofertaService.delete(id, saltarConfirmacion);
         return ResponseEntity.noContent().build();
+    }
+
+    // Retorna las ofertas activas disponibles para el tipo de pedido indicado (uso operativo en cocina)
+    @GetMapping("/disponibles-cocina")
+    public ResponseEntity<ApiResponse<List<OfertaMenuDTO>>> disponiblesCocina(
+            @RequestParam TipoPedido tipoPedido) {
+        return ResponseEntity.ok(ApiResponse.exito(200, "Ofertas disponibles obtenidas",
+                menuWebService.getOfertasParaWeb(tipoPedido)));
     }
 
     @PostMapping("/preview-pedido")
