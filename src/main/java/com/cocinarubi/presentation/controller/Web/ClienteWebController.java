@@ -134,6 +134,8 @@ public class ClienteWebController {
     }
 
     // Retorna los últimos pedidos del cliente autenticado (resuelto desde el session token)
+    // TODO HU22/HU23: cuando el cliente tenga cuenta (idUsuarioWeb != null), llamar a
+    //   ultimosPedidosCuenta(uuid, idUsuarioWeb) para devolver el historial combinado.
     @GetMapping("/pedidos")
     public ResponseEntity<ApiResponse<List<PedidoResponseDTO>>> ultimosPedidos(
             HttpServletRequest request) {

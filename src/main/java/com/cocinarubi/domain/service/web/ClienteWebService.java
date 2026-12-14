@@ -177,11 +177,14 @@ public class ClienteWebService implements IClienteWebService {
     }
 
     /**
-     * Publica AsociarPedidosEvent para que el listener asocie los pedidos del dispositivo
-     * a la cuenta tras el commit del registro o login. No bloquea el response del caller.
+     * Publica AsociarPedidosEvent dentro de una transacción para que el listener
+     * se dispare correctamente en AFTER_COMMIT. Debe llamarse desde el service de
+     * registro (HU22) o de login (HU23) como última línea de su método transaccional.
      */
     @Override
+    @Transactional
     public void asociarPedidosAlRegistrarse(String uuidCliente, Integer idUsuarioWeb) {
+        if (uuidCliente == null || uuidCliente.isBlank() || idUsuarioWeb == null) return;
         // AsociarPedidosListener: ejecuta el bulk UPDATE AFTER_COMMIT en transacción propia
         eventPublisher.publishEvent(new AsociarPedidosEvent(this, uuidCliente, idUsuarioWeb));
     }
