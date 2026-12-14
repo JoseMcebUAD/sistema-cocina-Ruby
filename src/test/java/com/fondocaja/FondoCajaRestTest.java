@@ -280,7 +280,10 @@ public class FondoCajaRestTest {
         assertFalse(data.get("registrado").asBoolean(), "El día consultado no tiene fondo registrado");
         assertEquals(0, new BigDecimal("777.00").compareTo(data.get("monto").decimalValue()),
                 "Debe retornar el monto del día anterior más próximo");
-        System.out.println("[OK] CA3 día anterior → monto=777.00 registrado=false");
+        assertTrue(data.get("idFondoCaja").isNull(), "idFondoCaja debe ser null: el fondo del día no existe aún");
+        assertEquals(fechaConsulta.toString(), data.get("fecha").asText(),
+                "fecha en el response debe ser la consultada, no la del fondo anterior");
+        System.out.println("[OK] CA3 día anterior → monto=777.00 registrado=false fecha=" + data.get("fecha").asText());
     }
 
     @Test
@@ -302,6 +305,7 @@ public class FondoCajaRestTest {
         assertFalse(data.get("registrado").asBoolean());
         assertEquals(0, semilla.compareTo(data.get("monto").decimalValue()),
                 "Sin fondos previos debe retornar la semilla");
+        assertTrue(data.get("idFondoCaja").isNull(), "idFondoCaja debe ser null cuando no hay registro");
         System.out.println("[OK] CA3 fallback sin días anteriores → monto=semilla=" + data.get("monto").asText());
     }
 }
