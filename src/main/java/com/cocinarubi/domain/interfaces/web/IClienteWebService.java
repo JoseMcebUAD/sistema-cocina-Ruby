@@ -14,5 +14,18 @@ public interface IClienteWebService {
 
     List<RutaWebResponseDTO> rutasPorUbicacion(double lat, double lng);
 
+    /** Historial de pedidos para un cliente invitado (sin cuenta). */
     List<PedidoResponseDTO> ultimosPedidos(String uuidCliente);
+
+    /**
+     * Historial combinado para un cliente autenticado: incluye pedidos del dispositivo
+     * actual y de todos los dispositivos previos cuya cuenta ya fue reclamada.
+     */
+    List<PedidoResponseDTO> ultimosPedidosCuenta(String uuidCliente, Integer idUsuarioWeb);
+
+    /**
+     * Publica {@link com.cocinarubi.event.web.AsociarPedidosEvent} para que los pedidos
+     * del dispositivo queden asociados a la cuenta web tras el commit del registro o login.
+     */
+    void asociarPedidosAlRegistrarse(String uuidCliente, Integer idUsuarioWeb);
 }

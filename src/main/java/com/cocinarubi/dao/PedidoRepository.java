@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -40,6 +41,30 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
      * Usada por VistaResumenPedidoService para construir el detalle completo en /metricas.
      */
     List<Pedido> findTop5ByUuidClienteOrderByFechaExpedicionPedidoDesc(String uuidCliente);
+
+    /**
+     * Asocia en bloque los pedidos de un dispositivo a una cuenta web recién creada o autenticada.
+     * La condición {@code AND idUsuarioWeb IS NULL} garantiza que pedidos ya reclamados por otra
+     * cuenta no se reasignen (CA3 de HU69).
+     */
+    @Modifying
+    @Transactional
+    @Query("UPDATE Pedido p SET p.idUsuarioWeb = :idUsuarioWeb WHERE p.uuidCliente = :uuidCliente AND p.idUsuarioWeb IS NULL")
+    int asociarPedidosAUsuarioWeb(@Param("uuidCliente") String uuidCliente,
+                                  @Param("idUsuarioWeb") Integer idUsuarioWeb);
+
+    /**
+     * Historial combinado: retorna pedidos del dispositivo O de la cuenta (para clientes ya registrados).
+     * Usar {@code DISTINCT} para evitar duplicados si un pedido coincide en ambas columnas.
+     */
+    @Query("""
+            SELECT DISTINCT p FROM Pedido p
+            WHERE p.uuidCliente = :uuidCliente OR p.idUsuarioWeb = :idUsuarioWeb
+            ORDER BY p.fechaExpedicionPedido DESC
+            """)
+    List<Pedido> findPorUuidClienteOIdUsuarioWeb(@Param("uuidCliente") String uuidCliente,
+                                                  @Param("idUsuarioWeb") Integer idUsuarioWeb,
+                                                  Pageable pageable);
 
     @Query("""
             SELECT p FROM Pedido p

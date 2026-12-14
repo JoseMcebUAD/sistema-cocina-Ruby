@@ -103,6 +103,10 @@ public class Pedido {
     @Column(name = "comentario")
     private String comentario;
 
+    // Cuenta web que reclamó este pedido al registrarse o hacer login (nullable — invitados no tienen cuenta).
+    @Column(name = "id_usuario_web")
+    private Integer idUsuarioWeb;
+
 
     @Builder.Default
     @OneToOne(mappedBy = "pedido", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

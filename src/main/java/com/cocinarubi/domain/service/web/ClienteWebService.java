@@ -8,12 +8,15 @@ import com.cocinarubi.domain.interfaces.web.IClienteWebService;
 import com.cocinarubi.domain.interfaces.web.SesionWebResult;
 import com.cocinarubi.domain.mapper.PedidoMapper;
 import com.cocinarubi.domain.service.RutaService;
+import com.cocinarubi.event.web.AsociarPedidosEvent;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
 import com.cocinarubi.util.HashUtils;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,25 +28,34 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Gestiona la sesión, rutas e historial de pedidos del cliente del carrito público.
+ * Capa: Service — lógica de negocio del canal web.
+ */
 @Service
 public class ClienteWebService implements IClienteWebService {
+
+    private static final int HISTORIAL_MAXIMO = 10;
 
     private final ClienteRepository clienteRepository;
     private final RutaRepository rutaRepository;
     private final RutaService rutaService;
     private final PedidoRepository pedidoRepository;
     private final PedidoMapper pedidoMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     public ClienteWebService(ClienteRepository clienteRepository,
                              RutaRepository rutaRepository,
                              RutaService rutaService,
                              PedidoRepository pedidoRepository,
-                             PedidoMapper pedidoMapper) {
+                             PedidoMapper pedidoMapper,
+                             ApplicationEventPublisher eventPublisher) {
         this.clienteRepository = clienteRepository;
         this.rutaRepository = rutaRepository;
         this.rutaService = rutaService;
         this.pedidoRepository = pedidoRepository;
         this.pedidoMapper = pedidoMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -146,6 +158,32 @@ public class ClienteWebService implements IClienteWebService {
                 .stream()
                 .map(pedidoMapper::toResponseDTO)
                 .toList();
+    }
+
+    /**
+     * Historial combinado: pedidos del dispositivo actual más los de cualquier dispositivo
+     * previo cuyos pedidos ya fueron reclamados por esta cuenta.
+     * Usa la query OR para unir ambas vistas sin duplicados.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<PedidoResponseDTO> ultimosPedidosCuenta(String uuidCliente, Integer idUsuarioWeb) {
+        return pedidoRepository
+                .findPorUuidClienteOIdUsuarioWeb(uuidCliente, idUsuarioWeb,
+                        PageRequest.of(0, HISTORIAL_MAXIMO))
+                .stream()
+                .map(pedidoMapper::toResponseDTO)
+                .toList();
+    }
+
+    /**
+     * Publica AsociarPedidosEvent para que el listener asocie los pedidos del dispositivo
+     * a la cuenta tras el commit del registro o login. No bloquea el response del caller.
+     */
+    @Override
+    public void asociarPedidosAlRegistrarse(String uuidCliente, Integer idUsuarioWeb) {
+        // AsociarPedidosListener: ejecuta el bulk UPDATE AFTER_COMMIT en transacción propia
+        eventPublisher.publishEvent(new AsociarPedidosEvent(this, uuidCliente, idUsuarioWeb));
     }
 
     private ClienteWebResponseDTO toResponseDTO(Cliente c) {
