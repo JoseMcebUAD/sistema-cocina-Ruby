@@ -22,7 +22,6 @@ import java.util.concurrent.TimeUnit;
 public class LoginRateLimitFilter extends OncePerRequestFilter {
 
     private static final String LOGIN_PATH = "/auth/login";
-    private static final int MAX_INTENTOS = 5;
     private static final Duration VENTANA = Duration.ofMinutes(5);
 
     private final Cache<String, Bucket> buckets = Caffeine.newBuilder()
@@ -31,10 +30,12 @@ public class LoginRateLimitFilter extends OncePerRequestFilter {
             .build();
     private final ObjectMapper objectMapper;
     private final IpUtils ipUtils;
+    private final int maxIntentos;
 
-    public LoginRateLimitFilter(ObjectMapper objectMapper, IpUtils ipUtils) {
+    public LoginRateLimitFilter(ObjectMapper objectMapper, IpUtils ipUtils, int maxIntentos) {
         this.objectMapper = objectMapper;
         this.ipUtils = ipUtils;
+        this.maxIntentos = maxIntentos;
     }
 
     @Override
@@ -70,8 +71,8 @@ public class LoginRateLimitFilter extends OncePerRequestFilter {
     private Bucket crearBucket() {
         return Bucket.builder()
                 .addLimit(Bandwidth.builder()
-                        .capacity(MAX_INTENTOS)
-                        .refillGreedy(MAX_INTENTOS, VENTANA)
+                        .capacity(maxIntentos)
+                        .refillGreedy(maxIntentos, VENTANA)
                         .build())
                 .build();
     }

@@ -48,6 +48,11 @@ public class AuthRestTest {
         assertNotNull(data);
         assertFalse(data.asText().isBlank(), "El token JWT no debe estar vacío");
         System.out.println("[OK] " + response.getStatusCode() + " | token generado (longitud=" + data.asText().length() + ")");
+
+        // Liberar la sesion JEFA para no contaminar otros tests
+        HttpHeaders authHeaders = new HttpHeaders();
+        authHeaders.setBearerAuth(data.asText());
+        restTemplate.exchange("/auth/logout", HttpMethod.POST, new HttpEntity<>(null, authHeaders), String.class);
     }
 
     @Test

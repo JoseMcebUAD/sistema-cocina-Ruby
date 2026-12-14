@@ -11,6 +11,7 @@ import com.cocinarubi.presentation.filter.PedidoWebRateLimitFilter;
 import com.cocinarubi.presentation.filter.WebCsrfFilter;
 import com.cocinarubi.util.IpUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -48,6 +49,9 @@ public class SecurityConfig {
     private final IpUtils ipUtils;
     private final JwtDenylistService jwtDenylistService;
 
+    @Value("${security.login.max-intentos:5}")
+    private int loginMaxIntentos;
+
     public SecurityConfig(JwtService jwtService,
                           UsuarioDetailsService usuarioDetailsService,
                           EntryPointNoAutorizado entryPointNoAutorizado,
@@ -80,7 +84,7 @@ public class SecurityConfig {
 
     @Bean
     public LoginRateLimitFilter loginRateLimitFilter() {
-        return new LoginRateLimitFilter(objectMapper, ipUtils);
+        return new LoginRateLimitFilter(objectMapper, ipUtils, loginMaxIntentos);
     }
 
     @Bean
