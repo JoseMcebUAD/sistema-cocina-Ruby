@@ -49,8 +49,8 @@ public class AuthController {
                     new UsernamePasswordAuthenticationToken(dto.nombreUsuario(), dto.contrasena())
             );
             UserDetails principal = (UserDetails) auth.getPrincipal();
-            // Lanza BusinessException(SESION_JEFA_ACTIVA) si ya hay otra sesion JEFA activa
-            sesionUnicaJefaService.validarYRegistrar(principal);
+            // Lanza BusinessException(SESION_JEFA_ACTIVA) si ya hay sesion activa y no se fuerza
+            sesionUnicaJefaService.validarYRegistrar(principal, Boolean.TRUE.equals(dto.forzar()));
             String token = jwtService.generarToken(principal);
             return ApiResponse.exito(200, "Login exitoso", token);
         } catch (BadCredentialsException e) {

@@ -31,12 +31,26 @@ public class SesionUnicaJefaService {
     }
 
     /**
+     * Verifica que no exista una sesion JEFA activa y registra la nueva.
+     * Delegado al overload con {@code forzar=false}.
+     */
+    public void validarYRegistrar(UserDetails userDetails) {
+        validarYRegistrar(userDetails, false);
+    }
+
+    /**
      * Verifica que no exista una sesion JEFA activa de otro usuario y registra la nueva.
      * Solo actua si el usuario tiene el rol ROLE_JEFA_COCINA; ignora otros roles.
      *
-     * @throws BusinessException con codigo SESION_JEFA_ACTIVA si ya hay otra sesion activa.
+     * <p>Cuando {@code forzar=true}, borra la clave Redis incondicionalmente antes de
+     * registrar: permite que la misma JEFA recupere el acceso tras perder el token del
+     * lado cliente sin haber llamado a logout (sesion "fantasma"). Solo una sesion
+     * queda activa al final, igual que en el flujo normal.</p>
+     *
+     * @param forzar si es {@code true}, libera la sesion anterior sin importar quien la tenga
+     * @throws BusinessException con codigo SESION_JEFA_ACTIVA si ya hay sesion activa y {@code forzar=false}
      */
-    public void validarYRegistrar(UserDetails userDetails) {
+    public void validarYRegistrar(UserDetails userDetails, boolean forzar) {
         boolean esJefa = userDetails.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .anyMatch("ROLE_JEFA_COCINA"::equals);
@@ -44,6 +58,12 @@ public class SesionUnicaJefaService {
         if (!esJefa) return;
 
         String username = userDetails.getUsername();
+
+        if (forzar) {
+            // Liberar sesion anterior incondicionalmente para permitir force-login
+            redis.delete(CLAVE_SESION);
+        }
+
         // SET NX: solo escribe si la clave no existe (atomico en Redis)
         Boolean registrada = redis.opsForValue()
                 .setIfAbsent(CLAVE_SESION, username, TTL_JEFA);

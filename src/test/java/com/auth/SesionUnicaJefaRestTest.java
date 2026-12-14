@@ -132,11 +132,57 @@ public class SesionUnicaJefaRestTest {
         System.out.println("[OK] CA4 — post-logout, nuevo login JEFA exitoso");
     }
 
+    @Test
+    @Order(5)
+    @DisplayName("CA5 — Login JEFA con forzar=true reemplaza sesion activa → 200")
+    void loginJefa_conForzarTrue_reemplazaSesionActiva() throws Exception {
+        // Crear sesion activa
+        ResponseEntity<String> primerLogin = restTemplate.exchange(
+                "/auth/login", HttpMethod.POST,
+                new HttpEntity<>(loginBody(JEFA_USER, JEFA_PASS), jsonHeaders),
+                String.class
+        );
+        assertEquals(HttpStatus.OK, primerLogin.getStatusCode());
+
+        // Intentar segundo login sin forzar → debe rechazar
+        ResponseEntity<String> sinForzar = restTemplate.exchange(
+                "/auth/login", HttpMethod.POST,
+                new HttpEntity<>(loginBody(JEFA_USER, JEFA_PASS), jsonHeaders),
+                String.class
+        );
+        assertEquals(HttpStatus.CONFLICT, sinForzar.getStatusCode());
+
+        // Mismo login con forzar=true → debe aceptar y devolver nuevo token
+        ResponseEntity<String> conForzar = restTemplate.exchange(
+                "/auth/login", HttpMethod.POST,
+                new HttpEntity<>(loginBodyConForzar(JEFA_USER, JEFA_PASS), jsonHeaders),
+                String.class
+        );
+        assertEquals(HttpStatus.OK, conForzar.getStatusCode());
+        JsonNode data = mapper.readTree(conForzar.getBody()).get("data");
+        assertNotNull(data, "El nuevo token no debe ser nulo");
+        assertFalse(data.asText().isBlank(), "El nuevo token no debe estar vacio");
+
+        // Limpiar: logout del nuevo token
+        HttpHeaders cleanupHeaders = new HttpHeaders();
+        cleanupHeaders.setBearerAuth(data.asText());
+        restTemplate.exchange("/auth/logout", HttpMethod.POST,
+                new HttpEntity<>(null, cleanupHeaders), String.class);
+
+        System.out.println("[OK] CA5 — forzar=true reemplaza sesion activa, nuevo token valido");
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────────
 
     private String loginBody(String usuario, String contrasena) {
         return """
                 {"nombreUsuario": "%s", "contrasena": "%s"}
+                """.formatted(usuario, contrasena);
+    }
+
+    private String loginBodyConForzar(String usuario, String contrasena) {
+        return """
+                {"nombreUsuario": "%s", "contrasena": "%s", "forzar": true}
                 """.formatted(usuario, contrasena);
     }
 }
