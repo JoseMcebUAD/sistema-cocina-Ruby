@@ -36,7 +36,12 @@ import java.util.List;
 public class OfertaMatcherService {
 
     /**
-     * Detecta automáticamente las ofertas aplicables (canal WEB).
+     * Detecta automáticamente las ofertas aplicables (canal WEB) — algoritmo greedy.
+     *
+     * @deprecated Sin uso actual en el flujo de guardado. La auto-detección WEB fue desactivada en
+     *             CARD-16: el canal WEB ahora recibe ofertas pre-seleccionadas igual que COCINA.
+     *             Puede retomarse si se reintroduce detección automática en el futuro.
+     *             {@link #aplicarCocina} y {@link #validarOfertaMatch} siguen en uso activo.
      *
      * @param comidas    líneas de comida del pedido en construcción (sin IDs aún)
      * @param productos  líneas de ProductoCocina del pedido
@@ -45,6 +50,7 @@ public class OfertaMatcherService {
      * @param ofertasActivas ofertas activas ordenadas por prioridad DESC (ya cargadas con lineas)
      * @return lista de aplicaciones exitosas; vacía si ninguna oferta aplica
      */
+    @Deprecated
     public List<OfertaAplicacion> detectar(
             List<ComidaPedido> comidas,
             List<ProductoCocinaPedido> productos,

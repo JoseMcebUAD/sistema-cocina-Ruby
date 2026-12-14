@@ -16,12 +16,16 @@ import java.util.List;
 /**
  * Fase 2 del guardado two-phase: construye y asocia al {@link Pedido} ya persistido
  * (con IDs disponibles) las entidades {@link OfertaPedido}/{@link OfertaPedidoLinea}
- * calculadas en fase 1 por {@link OfertaMatcherService}.
+ * calculadas en fase 1.
  *
  * <p>No persiste directamente; añade las entidades a la colección del pedido para que
  * el cascade de JPA las guarde en el siguiente {@code save}.</p>
  *
- * <p>Capa: Service — persistencia de resultados del matcher.
+ * <p>Usado por ambos canales: COCINA (selección explícita ya activa) y WEB (selección
+ * explícita pendiente de CARD-14). No depende de {@link OfertaMatcherService#detectar},
+ * cuya auto-detección WEB fue desactivada en CARD-16.</p>
+ *
+ * <p>Capa: Service — persistencia de resultados del flujo de ofertas.</p>
  */
 @Service
 public class OfertaAplicadorService {

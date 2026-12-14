@@ -55,13 +55,14 @@ public class PedidoOfertaService {
     /**
      * Despacha la detección de ofertas al canal correcto.
      * COCINA: solo aplica las ofertas que el operador indicó explícitamente; lista vacía = sin ofertas.
-     * WEB: auto-detección greedy sobre todas las ofertas activas del tipoPedido.
+     * WEB: selección explícita pre-armada por el cliente en el modal (CARD-14).
+     *      La auto-detección greedy fue desactivada en CARD-16.
      */
     public List<OfertaAplicacion> detectar(Pedido pedido, PedidoRequestDTO dto) {
         if (PedidoCreadoDesde.COCINA.equals(dto.getPedidoCreadoDesde())) {
             return detectarCocina(pedido, dto);
         }
-        return detectarWeb(pedido);
+        return detectarWeb(pedido, dto);
     }
 
     /**
@@ -98,22 +99,18 @@ public class PedidoOfertaService {
     }
 
     /**
-     * Canal WEB — auto-detección greedy.
-     * Carga las ofertas activas y vigentes (cacheadas en Redis con clave fecha) y aplica las que coincidan con el tipoPedido.
+     * Canal WEB — selección explícita pre-armada por el cliente en el modal.
+     *
+     * <p>La auto-detección greedy ({@link OfertaMatcherService#detectar}) fue desactivada
+     * en CARD-16: las ofertas WEB ahora deben llegar pre-seleccionadas en {@code dto.getOfertas()},
+     * igual que el canal COCINA. CARD-14 implementará la rama explícita usando ese campo.</p>
+     *
+     * @return lista vacía hasta que CARD-14 implemente la selección explícita WEB.
      */
-    private List<OfertaAplicacion> detectarWeb(Pedido pedido) {
-        LocalDate hoy = LocalDate.now(Constants.ZONA_MERIDA);
-        // ofertaService.findActivasEntidades(): cargadas con FETCH JOIN, cacheadas en Redis con clave fecha+zona
-        List<Oferta> activas = ofertaService.findActivasEntidades(hoy).stream()
-                .filter(o -> o.estaDisponiblePara(pedido.getTipoPedido()))
-                .toList();
-        if (activas.isEmpty()) return List.of();
-        return ofertaMatcher.detectar(
-                pedido.getComidasPedido(),
-                pedido.getProductosCocina(),
-                pedido.getBasicosPedido(),
-                pedido.getCombosPedido(),
-                activas);
+    private List<OfertaAplicacion> detectarWeb(Pedido pedido, PedidoRequestDTO dto) {
+        // CARD-14: cuando dto.getOfertas() no esté vacío, procesar selección explícita aquí
+        // (misma ruta que detectarCocina pero con validación de estaDisponiblePara tipoPedido)
+        return List.of();
     }
 
     /**
