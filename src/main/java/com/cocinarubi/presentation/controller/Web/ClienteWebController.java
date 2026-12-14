@@ -18,6 +18,8 @@ import com.cocinarubi.presentation.dto.response.OfertaPreviewResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebResponseDTO;
+import com.cocinarubi.presentation.dto.web.RegistroWebRequestDTO;
+import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
 import com.cocinarubi.presentation.filter.ClienteSessionFilter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -177,6 +179,15 @@ public class ClienteWebController {
             @RequestParam TipoPedido tipoPedido) {
         return ResponseEntity.ok(ApiResponse.exito(200, "Ofertas obtenidas correctamente",
                 menuWebService.getOfertasParaWeb(tipoPedido)));
+    }
+
+    // Registra una cuenta web con correo y contraseña; devuelve 201 con los datos públicos de la cuenta
+    @PostMapping("/cuenta/registro")
+    public ResponseEntity<ApiResponse<RegistroWebResponseDTO>> registro(
+            @Valid @RequestBody RegistroWebRequestDTO dto) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.exito(201, "Cuenta creada correctamente",
+                        clienteWebService.registrar(dto)));
     }
 
     /**

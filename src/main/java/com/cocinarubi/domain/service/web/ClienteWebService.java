@@ -1,22 +1,29 @@
 package com.cocinarubi.domain.service.web;
 
+import com.cocinarubi.dao.ClienteCuentaWebRepository;
 import com.cocinarubi.dao.ClienteRepository;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.dao.RutaRepository;
 import com.cocinarubi.domain.entity.Cliente;
+import com.cocinarubi.domain.entity.ClienteCuentaWeb;
 import com.cocinarubi.domain.interfaces.web.IClienteWebService;
 import com.cocinarubi.domain.interfaces.web.SesionWebResult;
 import com.cocinarubi.domain.mapper.PedidoMapper;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.event.web.AsociarPedidosEvent;
+import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebResponseDTO;
+import com.cocinarubi.presentation.dto.web.RegistroWebRequestDTO;
+import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
 import com.cocinarubi.util.HashUtils;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,19 +50,25 @@ public class ClienteWebService implements IClienteWebService {
     private final PedidoRepository pedidoRepository;
     private final PedidoMapper pedidoMapper;
     private final ApplicationEventPublisher eventPublisher;
+    private final ClienteCuentaWebRepository cuentaClienteWebRepository;
+    private final PasswordEncoder passwordEncoder;
 
     public ClienteWebService(ClienteRepository clienteRepository,
                              RutaRepository rutaRepository,
                              RutaService rutaService,
                              PedidoRepository pedidoRepository,
                              PedidoMapper pedidoMapper,
-                             ApplicationEventPublisher eventPublisher) {
+                             ApplicationEventPublisher eventPublisher,
+                             ClienteCuentaWebRepository cuentaClienteWebRepository,
+                             PasswordEncoder passwordEncoder) {
         this.clienteRepository = clienteRepository;
         this.rutaRepository = rutaRepository;
         this.rutaService = rutaService;
         this.pedidoRepository = pedidoRepository;
         this.pedidoMapper = pedidoMapper;
         this.eventPublisher = eventPublisher;
+        this.cuentaClienteWebRepository = cuentaClienteWebRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     /**
@@ -187,6 +200,39 @@ public class ClienteWebService implements IClienteWebService {
         if (uuidCliente == null || uuidCliente.isBlank() || idUsuarioWeb == null) return;
         // AsociarPedidosListener: ejecuta el bulk UPDATE AFTER_COMMIT en transacción propia
         eventPublisher.publishEvent(new AsociarPedidosEvent(this, uuidCliente, idUsuarioWeb));
+    }
+
+    /**
+     * Crea una cuenta web con correo y contraseña (BCrypt). Si el correo ya existe
+     * lanza 409. Al terminar publica {@link AsociarPedidosEvent} dentro de la misma
+     * transacción para que el listener asocie los pedidos previos del dispositivo
+     * después del commit (CA7 de HU22).
+     */
+    @Override
+    @Transactional
+    public RegistroWebResponseDTO registrar(RegistroWebRequestDTO dto) {
+        if (cuentaClienteWebRepository.existsByCorreo(dto.getCorreo())) {
+            throw new BusinessException("Ya existe una cuenta con ese correo", HttpStatus.CONFLICT);
+        }
+        ClienteCuentaWeb cuenta = ClienteCuentaWeb.builder()
+                .correo(dto.getCorreo())
+                .passwordHash(passwordEncoder.encode(dto.getPassword()))
+                .nombre(dto.getNombre())
+                .activo(true)
+                .fechaCreacion(LocalDateTime.now())
+                .build();
+        cuenta = cuentaClienteWebRepository.save(cuenta);
+
+        // Reclama los pedidos del dispositivo para esta nueva cuenta (AFTER_COMMIT via evento)
+        if (dto.getUuidCliente() != null && !dto.getUuidCliente().isBlank()) {
+            eventPublisher.publishEvent(
+                    new AsociarPedidosEvent(this, dto.getUuidCliente(), cuenta.getIdCuentaClienteWeb()));
+        }
+        return RegistroWebResponseDTO.builder()
+                .idCuentaClienteWeb(cuenta.getIdCuentaClienteWeb())
+                .correo(cuenta.getCorreo())
+                .nombre(cuenta.getNombre())
+                .build();
     }
 
     private ClienteWebResponseDTO toResponseDTO(Cliente c) {

@@ -66,6 +66,7 @@ public class AuditoriaParser {
             case "suscripcion_semanal"    -> describirSuscripcionSemanal(accion, despues, antes, id);
             case "fondo_caja"             -> describirFondoCaja(accion, despues, id);
             case "fondo_caja_semilla"     -> describirFondoCajaSemilla(accion, despues, id);
+            case "cuenta_cliente_web"     -> describirCuentaClienteWeb(accion, despues, antes, id);
             default                       -> accion + " en " + tabla + (id != null ? " #" + id : "");
         };
     }
@@ -392,6 +393,22 @@ public class AuditoriaParser {
                 yield "Se actualizó la semilla del fondo de caja a $" + monto;
             }
             case DELETE -> "Se eliminó la semilla del fondo de caja #" + id;
+        };
+    }
+
+    private String describirCuentaClienteWeb(TipoOperacion accion, JsonNode despues, JsonNode antes, Integer id) {
+        return switch (accion) {
+            case POST -> {
+                String correo = textOrElse(despues, "correo", "desconocido");
+                yield "Se creó la cuenta web '" + correo + "'";
+            }
+            case PUT -> {
+                String correoDespues = textOrElse(despues, "correo", null);
+                String correoAntes = textOrElse(antes, "correo", null);
+                String correo = correoDespues != null ? correoDespues : (correoAntes != null ? correoAntes : "#" + id);
+                yield "Se actualizó la cuenta web '" + correo + "'";
+            }
+            case DELETE -> "Se eliminó la cuenta web #" + id;
         };
     }
 

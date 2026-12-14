@@ -4,9 +4,11 @@ import com.cocinarubi.DBConstants.TipoOperacion;
 import com.cocinarubi.domain.service.AuditoriaService;
 import com.cocinarubi.presentation.dto.response.ApiResponse;
 import com.cocinarubi.aop.mixin.ClienteAuditMixin;
+import com.cocinarubi.aop.mixin.ClienteCuentaWebAuditMixin;
 import com.cocinarubi.aop.mixin.PedidoAuditMixin;
 import com.cocinarubi.aop.mixin.RutaAuditMixin;
 import com.cocinarubi.domain.entity.Cliente;
+import com.cocinarubi.domain.entity.ClienteCuentaWeb;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.entity.Ruta;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -72,7 +74,8 @@ public class AuditAspect {
                 .registerModule(hm)
                 .addMixIn(Cliente.class, ClienteAuditMixin.class)
                 .addMixIn(Pedido.class, PedidoAuditMixin.class)
-                .addMixIn(Ruta.class, RutaAuditMixin.class);
+                .addMixIn(Ruta.class, RutaAuditMixin.class)
+                .addMixIn(ClienteCuentaWeb.class, ClienteCuentaWebAuditMixin.class);
     }
 
     @Around("within(com.cocinarubi.presentation.controller..*) && " +
@@ -181,6 +184,7 @@ public class AuditAspect {
             "getIdTarjeta",
             "getIdSuscripcionSemanal",
             "getIdFondoCaja",
+            "getIdCuentaClienteWeb",
             "getId"
     };
 

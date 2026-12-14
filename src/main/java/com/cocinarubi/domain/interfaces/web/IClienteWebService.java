@@ -2,6 +2,8 @@ package com.cocinarubi.domain.interfaces.web;
 
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
+import com.cocinarubi.presentation.dto.web.RegistroWebRequestDTO;
+import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
 
 import java.util.List;
@@ -9,6 +11,12 @@ import java.util.List;
 public interface IClienteWebService {
 
     SesionWebResult sesion(ClienteWebRequestDTO dto);
+
+    /**
+     * Crea una cuenta web con correo y contraseña, y asocia los pedidos previos del
+     * dispositivo a la nueva cuenta.
+     */
+    RegistroWebResponseDTO registrar(RegistroWebRequestDTO dto);
 
     List<RutaWebResponseDTO> rutas();
 
