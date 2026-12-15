@@ -4,6 +4,7 @@ import com.cocinarubi.DBConstants.TipoPedido;
 import com.cocinarubi.domain.entity.Cliente;
 import com.cocinarubi.domain.interfaces.IMenuWebService;
 import com.cocinarubi.domain.interfaces.web.IClienteWebService;
+import com.cocinarubi.domain.interfaces.web.LoginWebResult;
 import com.cocinarubi.domain.interfaces.web.SesionWebResult;
 import com.cocinarubi.domain.service.CodigoClienteService;
 import com.cocinarubi.domain.service.OfertaPreviewService;
@@ -18,6 +19,7 @@ import com.cocinarubi.presentation.dto.response.OfertaPreviewResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebResponseDTO;
+import com.cocinarubi.presentation.dto.web.LoginWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
@@ -188,6 +190,50 @@ public class ClienteWebController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.exito(201, "Cuenta creada correctamente",
                         clienteWebService.registrar(dto)));
+    }
+
+    // Autentica al cliente con correo y contraseña; emite session_token y vincula pedidos previos del dispositivo
+    @PostMapping("/cuenta/login")
+    public ResponseEntity<ApiResponse<RegistroWebResponseDTO>> login(
+            @Valid @RequestBody LoginWebRequestDTO dto,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+
+        String uuid = resolverUuid(request, dto.getUuidCliente());
+
+        // Emite cookie de identidad del dispositivo (persistente 1 año)
+        ResponseCookie cookieUuid = ResponseCookie.from("uuid_cliente", uuid)
+                .httpOnly(true)
+                .secure(true)
+                .sameSite("None")
+                .maxAge(Duration.ofDays(365))
+                .path("/")
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookieUuid.toString());
+
+        LoginWebResult resultado = clienteWebService.login(dto, uuid);
+
+        // session_token: HttpOnly, 7 días, mismos atributos que POST /web/sesion
+        ResponseCookie cookieToken = ResponseCookie.from("session_token", resultado.tokenPlano())
+                .httpOnly(true)
+                .secure(true)
+                .sameSite("None")
+                .maxAge(Duration.ofDays(7))
+                .path("/")
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookieToken.toString());
+
+        return ResponseEntity.ok(ApiResponse.exito(200, "Sesión iniciada correctamente", resultado.cuenta()));
+    }
+
+    // Solicita recuperación de contraseña; siempre responde 200 sin revelar si el correo existe (CA5)
+    @PostMapping("/cuenta/recuperar-password")
+    public ResponseEntity<ApiResponse<Void>> recuperarPassword(
+            @RequestBody java.util.Map<String, String> body) {
+        String correo = body.getOrDefault("correo", "");
+        clienteWebService.solicitarRecuperacion(correo);
+        return ResponseEntity.ok(ApiResponse.exito(200,
+                "Si existe una cuenta con ese correo, recibirás las instrucciones de recuperación", null));
     }
 
     /**

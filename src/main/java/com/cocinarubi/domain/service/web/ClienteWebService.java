@@ -13,8 +13,10 @@ import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.event.web.AsociarPedidosEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
+import com.cocinarubi.domain.interfaces.web.LoginWebResult;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebResponseDTO;
+import com.cocinarubi.presentation.dto.web.LoginWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
@@ -275,6 +277,73 @@ public class ClienteWebService implements IClienteWebService {
         } catch (NoSuchAlgorithmException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    /**
+     * Autentica con correo y contraseña. Renueva el session_token del dispositivo
+     * y publica AsociarPedidosEvent para que los pedidos previos queden vinculados.
+     * Usa el mismo mensaje de error para correo inexistente y contraseña incorrecta (CA2).
+     */
+    @Override
+    @Transactional
+    public LoginWebResult login(LoginWebRequestDTO dto, String uuidCliente) {
+        // Verifica correo y contraseña con el mismo mensaje en ambos casos (CA2: no revela cuál falló)
+        ClienteCuentaWeb cuenta = cuentaClienteWebRepository.findByCorreo(dto.getCorreo())
+                .filter(c -> passwordEncoder.matches(dto.getPassword(), c.getPasswordHash()))
+                .orElseThrow(() -> new BusinessException("Correo o contraseña incorrectos", HttpStatus.UNAUTHORIZED));
+
+        // Resuelve el UUID del dispositivo: cookie > body > nuevo
+        String uuid = (uuidCliente != null && !uuidCliente.isBlank()) ? uuidCliente
+                : (dto.getUuidCliente() != null && !dto.getUuidCliente().isBlank()) ? dto.getUuidCliente()
+                : UUID.randomUUID().toString();
+
+        LocalDateTime now = LocalDateTime.now();
+        String tokenPlano = UUID.randomUUID().toString();
+
+        // Busca o crea el Cliente del dispositivo y renueva su session_token
+        Cliente cliente;
+        Optional<Cliente> existing = clienteRepository.findByUuidCliente(uuid);
+        if (existing.isPresent()) {
+            cliente = existing.get();
+        } else {
+            cliente = Cliente.builder()
+                    .uuidCliente(uuid)
+                    .sessionTokenHash(HashUtils.sha256Hex(tokenPlano))
+                    .tokenExpiracion(now.plusDays(7))
+                    .build();
+            try {
+                cliente = clienteRepository.save(cliente);
+            } catch (DataIntegrityViolationException e) {
+                // Carrera: otro hilo insertó el mismo UUID justo antes.
+                cliente = clienteRepository.findByUuidCliente(uuid)
+                        .orElseThrow(() -> new RuntimeException("No se pudo crear ni recuperar cliente uuid=" + uuid));
+            }
+        }
+        cliente.setSessionTokenHash(HashUtils.sha256Hex(tokenPlano));
+        cliente.setTokenExpiracion(now.plusDays(7));
+        clienteRepository.save(cliente);
+
+        // Reclama los pedidos del dispositivo para esta cuenta (AFTER_COMMIT via evento)
+        eventPublisher.publishEvent(new AsociarPedidosEvent(this, uuid, cuenta.getIdCuentaClienteWeb()));
+
+        return new LoginWebResult(
+                RegistroWebResponseDTO.builder()
+                        .idCuentaClienteWeb(cuenta.getIdCuentaClienteWeb())
+                        .correo(cuenta.getCorreo())
+                        .nombre(cuenta.getNombre())
+                        .build(),
+                tokenPlano);
+    }
+
+    /**
+     * Solicita recuperación de contraseña.
+     * Responde siempre sin revelar si el correo existe (CA5).
+     * El envío de email es un stub hasta que se configure la infraestructura de mail.
+     */
+    @Override
+    public void solicitarRecuperacion(String correo) {
+        // Consulta silenciosa: se ignora si existe o no para no revelar el dato.
+        cuentaClienteWebRepository.findByCorreo(correo);
     }
 
     private static String nullSafe(String s) {

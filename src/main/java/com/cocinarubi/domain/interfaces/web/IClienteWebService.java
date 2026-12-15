@@ -2,6 +2,7 @@ package com.cocinarubi.domain.interfaces.web;
 
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
+import com.cocinarubi.presentation.dto.web.LoginWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
@@ -36,4 +37,17 @@ public interface IClienteWebService {
      * del dispositivo queden asociados a la cuenta web tras el commit del registro o login.
      */
     void asociarPedidosAlRegistrarse(String uuidCliente, Integer idUsuarioWeb);
+
+    /**
+     * Autentica al cliente con correo y contraseña. Renueva el session_token del dispositivo
+     * y publica AsociarPedidosEvent si se recibe uuidCliente.
+     * El token plano viaja solo por cookie HttpOnly; nunca en el body.
+     */
+    LoginWebResult login(LoginWebRequestDTO dto, String uuidCliente);
+
+    /**
+     * Solicita recuperación de contraseña. Responde sin revelar si el correo existe (CA5).
+     * El envío real de email es un stub hasta que se configure la infraestructura de mail.
+     */
+    void solicitarRecuperacion(String correo);
 }
