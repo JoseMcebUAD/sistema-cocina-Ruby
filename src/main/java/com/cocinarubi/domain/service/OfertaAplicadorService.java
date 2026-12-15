@@ -25,8 +25,12 @@ import java.util.List;
  * explícita pendiente de CARD-14). No depende de {@link OfertaMatcherService#detectar},
  * cuya auto-detección WEB fue desactivada en CARD-16.</p>
  *
+ * <p>Sin uso actual directo — puede retomarse en el futuro si se reintroduce
+ * detección automática. Ver CARD-16.</p>
+ *
  * <p>Capa: Service — persistencia de resultados del flujo de ofertas.</p>
  */
+@Deprecated
 @Service
 public class OfertaAplicadorService {
 
