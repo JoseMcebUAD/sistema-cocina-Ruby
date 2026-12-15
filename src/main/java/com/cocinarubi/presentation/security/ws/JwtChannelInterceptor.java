@@ -25,11 +25,16 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
 
     private static final Logger log = LoggerFactory.getLogger(JwtChannelInterceptor.class);
 
-    private static final String TOPIC_PROTEGIDO = "/pedido-web";
+    // /pedido-web → JEFA_COCINA o COCINA; /jefa → exclusivo JEFA_COCINA
+    private static final String TOPIC_PEDIDO_WEB = "/pedido-web";
+    private static final String TOPIC_JEFA       = "/jefa";
 
-    private static final Set<String> ROLES_REQUERIDOS = Set.of(
+    private static final Set<String> ROLES_PEDIDO_WEB = Set.of(
             "ROLE_JEFA_COCINA",
             "ROLE_COCINA"
+    );
+    private static final Set<String> ROLES_JEFA = Set.of(
+            "ROLE_JEFA_COCINA"
     );
 
     private final JwtService jwtService;
@@ -104,12 +109,21 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
         log.info("STOMP CONNECT autenticado. session={} username={}", sessionId, username);
     }
 
+    /** Devuelve los roles requeridos para el destino, o null si no está protegido. */
+    private Set<String> rolesParaDestino(String destination) {
+        if (destination == null) return null;
+        if (destination.startsWith(TOPIC_JEFA))       return ROLES_JEFA;
+        if (destination.startsWith(TOPIC_PEDIDO_WEB)) return ROLES_PEDIDO_WEB;
+        return null;
+    }
+
     private void autorizarDestino(StompHeaderAccessor accessor) {
         String destination = accessor.getDestination();
         String sessionId = accessor.getSessionId();
         String command = accessor.getCommand() != null ? accessor.getCommand().name() : "UNKNOWN";
 
-        if (destination == null || !destination.startsWith(TOPIC_PROTEGIDO)) {
+        Set<String> rolesRequeridos = rolesParaDestino(destination);
+        if (rolesRequeridos == null) {
             log.debug("STOMP {} ignorado (destino no protegido). session={} destination={}", command, sessionId, destination);
             return;
         }
@@ -121,7 +135,7 @@ public class JwtChannelInterceptor implements ChannelInterceptor {
         }
 
         boolean tieneRol = auth.getAuthorities().stream()
-                .anyMatch(a -> ROLES_REQUERIDOS.contains(a.getAuthority()));
+                .anyMatch(a -> rolesRequeridos.contains(a.getAuthority()));
         if (!tieneRol) {
             log.warn("STOMP {} rechazado: rol insuficiente. session={} username={} destination={}",
                     command, sessionId, auth.getName(), destination);
