@@ -281,15 +281,15 @@ public class ClienteWebService implements IClienteWebService {
 
     /**
      * Autentica con correo y contraseña. Renueva el session_token del dispositivo
-     * y publica AsociarPedidosEvent para que los pedidos previos queden vinculados.
-     * Usa el mismo mensaje de error para correo inexistente y contraseña incorrecta (CA2).
+     * y delega la asociación de pedidos a {@link #asociarPedidosAlRegistrarse}.
+     * Sin @Transactional global: igual que sesion(), para que el catch de race
+     * condition en la creación del Cliente funcione correctamente.
      */
     @Override
-    @Transactional
     public LoginWebResult login(LoginWebRequestDTO dto, String uuidCliente) {
-        // Verifica correo y contraseña con el mismo mensaje en ambos casos (CA2: no revela cuál falló)
+        // Mismo mensaje para correo inexistente, contraseña incorrecta y cuenta inactiva (CA2)
         ClienteCuentaWeb cuenta = cuentaClienteWebRepository.findByCorreo(dto.getCorreo())
-                .filter(c -> passwordEncoder.matches(dto.getPassword(), c.getPasswordHash()))
+                .filter(c -> c.isActivo() && passwordEncoder.matches(dto.getPassword(), c.getPasswordHash()))
                 .orElseThrow(() -> new BusinessException("Correo o contraseña incorrectos", HttpStatus.UNAUTHORIZED));
 
         // Resuelve el UUID del dispositivo: cookie > body > nuevo
@@ -323,8 +323,9 @@ public class ClienteWebService implements IClienteWebService {
         cliente.setTokenExpiracion(now.plusDays(7));
         clienteRepository.save(cliente);
 
-        // Reclama los pedidos del dispositivo para esta cuenta (AFTER_COMMIT via evento)
-        eventPublisher.publishEvent(new AsociarPedidosEvent(this, uuid, cuenta.getIdCuentaClienteWeb()));
+        // Delega la publicación del evento a asociarPedidosAlRegistrarse, que tiene su propio
+        // @Transactional; el listener @AFTER_COMMIT requiere una transacción activa al publicar.
+        asociarPedidosAlRegistrarse(uuid, cuenta.getIdCuentaClienteWeb());
 
         return new LoginWebResult(
                 RegistroWebResponseDTO.builder()
