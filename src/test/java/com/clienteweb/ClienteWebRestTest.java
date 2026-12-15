@@ -36,6 +36,10 @@ public class ClienteWebRestTest {
     private int testProductoId;
     private int createdPedidoId;
 
+    // Cuenta web de prueba para los tests de login (HU23)
+    private final String testCorreo = "test-" + UUID.randomUUID().toString().substring(0, 8) + "@testcocinarubi.com";
+    private final String testPassword = "Password123!";
+
     @BeforeAll
     void setUp() throws Exception {
         UserDetails jefa = usuarioDetailsService.loadUserByUsername("rubi");
@@ -126,12 +130,17 @@ public class ClienteWebRestTest {
     }
 
     private String extraerSessionTokenDeCookie(ResponseEntity<String> response) {
+        return extraerCookieDeLista(response, "session_token");
+    }
+
+    private String extraerCookieDeLista(ResponseEntity<String> response, String nombreCookie) {
         java.util.List<String> setCookies = response.getHeaders().get(HttpHeaders.SET_COOKIE);
         if (setCookies == null) return null;
+        String prefijo = nombreCookie + "=";
         for (String c : setCookies) {
-            if (c.startsWith("session_token=")) {
+            if (c.startsWith(prefijo)) {
                 int end = c.indexOf(';');
-                return end > 0 ? c.substring("session_token=".length(), end) : c.substring("session_token=".length());
+                return end > 0 ? c.substring(prefijo.length(), end) : c.substring(prefijo.length());
             }
         }
         return null;
@@ -332,5 +341,149 @@ public class ClienteWebRestTest {
         assertTrue(data.isArray(), "Se esperaba un array en 'data', tipo recibido: " + data.getNodeType());
         assertTrue(data.size() <= 5, "No debe retornar más de 5 pedidos, recibidos: " + data.size());
         System.out.println("[OK] maximo 5 pedidos | count=" + data.size());
+    }
+
+    // ── HU23: Login y recuperación de contraseña ──────────────────────────────
+
+    @Test
+    @Order(11)
+    @DisplayName("POST /web/cuenta/registro - Debe crear la cuenta y retornar idCuentaClienteWeb, correo y nombre")
+    public void registrar_cuentaWeb() throws Exception {
+        String json = """
+                {
+                  "uuidCliente": "%s",
+                  "correo": "%s",
+                  "password": "%s",
+                  "nombre": "Usuario Test HU23"
+                }
+                """.formatted(uuidCliente, testCorreo, testPassword);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/registro", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.CREATED, response.getStatusCode(),
+                "POST /web/cuenta/registro falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
+        assertTrue(data.get("idCuentaClienteWeb").asInt() > 0,
+                "idCuentaClienteWeb debe ser positivo. Body: " + response.getBody());
+        assertEquals(testCorreo, data.get("correo").asText(),
+                "El correo retornado no coincide. Body: " + response.getBody());
+        System.out.println("[OK] registro cuenta | id=" + data.get("idCuentaClienteWeb").asInt() + " correo=" + testCorreo);
+    }
+
+    @Test
+    @Order(12)
+    @DisplayName("POST /web/cuenta/login - Credenciales correctas → 200 con datos de cuenta y cookies session_token + uuid_cliente (CA1)")
+    public void login_credencialesCorrectas() throws Exception {
+        String json = """
+                {
+                  "correo": "%s",
+                  "password": "%s",
+                  "uuidCliente": "%s"
+                }
+                """.formatted(testCorreo, testPassword, uuidCliente);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/login", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "POST /web/cuenta/login (correctas) falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
+        assertTrue(data.get("idCuentaClienteWeb").asInt() > 0,
+                "idCuentaClienteWeb debe ser positivo. Body: " + response.getBody());
+        assertEquals(testCorreo, data.get("correo").asText(),
+                "El correo retornado no coincide. Body: " + response.getBody());
+
+        String loginToken = extraerCookieDeLista(response, "session_token");
+        assertNotNull(loginToken, "POST /web/cuenta/login debe emitir session_token. Headers: " + response.getHeaders());
+        assertFalse(loginToken.isBlank(), "session_token no debe estar vacío");
+
+        String uuidCookie = extraerCookieDeLista(response, "uuid_cliente");
+        assertNotNull(uuidCookie, "POST /web/cuenta/login debe emitir uuid_cliente. Headers: " + response.getHeaders());
+        System.out.println("[OK] login correcto | id=" + data.get("idCuentaClienteWeb").asInt());
+    }
+
+    @Test
+    @Order(13)
+    @DisplayName("POST /web/cuenta/login - Contraseña incorrecta → 401 con mensaje genérico (CA2: no revela qué falló)")
+    public void login_passwordIncorrecto() throws Exception {
+        String json = """
+                {
+                  "correo": "%s",
+                  "password": "MalPassword999!"
+                }
+                """.formatted(testCorreo);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/login", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode(),
+                "Se esperaba 401 con contraseña incorrecta. Body: " + response.getBody());
+        JsonNode body = mapper.readTree(response.getBody());
+        assertEquals("Correo o contraseña incorrectos", body.get("message").asText(),
+                "El mensaje de 401 debe ser genérico sin revelar qué campo falló (CA2). Body: " + response.getBody());
+        System.out.println("[OK] login password incorrecto → 401 mensaje genérico");
+    }
+
+    @Test
+    @Order(14)
+    @DisplayName("POST /web/cuenta/login - Correo inexistente → 401 con mismo mensaje que password incorrecto (CA2)")
+    public void login_correoInexistente() throws Exception {
+        String json = """
+                {
+                  "correo": "noexiste-hu23@testcocinarubi.com",
+                  "password": "CualquierPass123!"
+                }
+                """;
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/login", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode(),
+                "Se esperaba 401 con correo inexistente. Body: " + response.getBody());
+        JsonNode body = mapper.readTree(response.getBody());
+        assertEquals("Correo o contraseña incorrectos", body.get("message").asText(),
+                "El mensaje debe ser idéntico al de contraseña incorrecta para no revelar si el correo existe (CA2). Body: " + response.getBody());
+        System.out.println("[OK] login correo inexistente → 401 mismo mensaje");
+    }
+
+    @Test
+    @Order(15)
+    @DisplayName("POST /web/cuenta/recuperar-password - Correo inexistente → 200 (CA5: no revelar si el correo existe)")
+    public void recuperarPassword_correoInexistente() throws Exception {
+        String json = """
+                { "correo": "fantasma-hu23@testcocinarubi.com" }
+                """;
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/recuperar-password", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "POST /web/cuenta/recuperar-password (inexistente) no devolvió 200. Body: " + response.getBody());
+        System.out.println("[OK] recuperar password correo inexistente → 200");
+    }
+
+    @Test
+    @Order(16)
+    @DisplayName("POST /web/cuenta/recuperar-password - Correo existente → mismo 200 que si no existiera (CA5: sin fuga de información)")
+    public void recuperarPassword_correoExistente() throws Exception {
+        String json = """
+                { "correo": "%s" }
+                """.formatted(testCorreo);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/recuperar-password", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "POST /web/cuenta/recuperar-password (existente) no devolvió 200. Body: " + response.getBody());
+        System.out.println("[OK] recuperar password correo existente → 200 (idéntico al inexistente)");
     }
 }
