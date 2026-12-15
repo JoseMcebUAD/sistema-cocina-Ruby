@@ -6,6 +6,7 @@ import com.cocinarubi.DBConstants.TipoEntidadOferta;
 import com.cocinarubi.domain.entity.*;
 import com.cocinarubi.domain.model.OfertaAplicacion;
 import com.cocinarubi.domain.service.OfertaMatcherService;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -76,6 +77,7 @@ public class OfertaMatcherServiceTest {
     // CA1 — COMIDA_ESPECIFICA + PRODUCTO_POR_CATEGORIA
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("CA1 - comida específica + producto por categoría → 1 aplicación")
     void ca1_comidaEspecifica_masProductoCategoria() {
@@ -101,6 +103,7 @@ public class OfertaMatcherServiceTest {
     // CA2 — COMIDA_POR_TIPO (FIJA) + PRODUCTO_ESPECIFICO
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("CA2 - comida tipo FIJA + producto específico → 1 aplicación")
     void ca2_comidaPorTipoFija_masProductoEspecifico() {
@@ -125,6 +128,7 @@ public class OfertaMatcherServiceTest {
     // CA3 — 2 COMIDA_FIJA + PRODUCTO_POR_SUBCATEGORIA
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("CA3 - 2 comidas FIJA + producto con subcategoría → 1 aplicación con 3 líneas")
     void ca3_dosComidaFija_masProductoSubcategoria() {
@@ -149,6 +153,7 @@ public class OfertaMatcherServiceTest {
     // CA4 — 3 líneas de tipos distintos (COMIDA + BASICO + COMBO)
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("CA4 - comida ESPECIAL + básico específico + combo específico → 1 aplicación")
     void ca4_tresLineasDiferentes() {
@@ -174,6 +179,7 @@ public class OfertaMatcherServiceTest {
     // CA5 — Misma oferta aplicada 2 veces
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("CA5 - 2 FIJA + 2 productos de la categoría → oferta aplicada 2 veces")
     void ca5_ofertaAplicadaDosVeces() {
@@ -198,6 +204,7 @@ public class OfertaMatcherServiceTest {
     // CA6 — Comida ESPECIAL no satisface regla FIJA → 0 aplicaciones
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("CA6 - comida ESPECIAL no satisface oferta que pide FIJA → 0 aplicaciones")
     void ca6_comidaEspecialNoMatchaOfertaFija() {
@@ -220,6 +227,7 @@ public class OfertaMatcherServiceTest {
     // BASICO_ESPECIFICO
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("BASICO_ESPECIFICO - idBasico exacto coincide → 1 aplicación")
     void basicoEspecifico_match() {
@@ -236,6 +244,7 @@ public class OfertaMatcherServiceTest {
         System.out.println("[OK] BASICO_ESPECIFICO → 1 aplicación");
     }
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("BASICO_ESPECIFICO - idBasico diferente → 0 aplicaciones")
     void basicoEspecifico_noMatch() {
@@ -255,6 +264,7 @@ public class OfertaMatcherServiceTest {
     // BASICO_GENERAL
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("BASICO_GENERAL - cualquier básico coincide → 1 aplicación")
     void basicoGeneral_match() {
@@ -274,6 +284,7 @@ public class OfertaMatcherServiceTest {
     // COMBO_ESPECIFICO
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("COMBO_ESPECIFICO - idCombo exacto coincide → 1 aplicación")
     void comboEspecifico_match() {
@@ -294,6 +305,7 @@ public class OfertaMatcherServiceTest {
     // COMBO_GENERAL
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("COMBO_GENERAL - cualquier combo coincide → 1 aplicación")
     void comboGeneral_match() {
@@ -313,6 +325,7 @@ public class OfertaMatcherServiceTest {
     // PRODUCTO_GENERAL
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("PRODUCTO_GENERAL - cualquier ProductoCocina coincide → 1 aplicación")
     void productoGeneral_match() {
@@ -332,6 +345,7 @@ public class OfertaMatcherServiceTest {
     // Prioridad — oferta de mayor prioridad se aplica primero
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("Prioridad - oferta alta consume el pool antes que la oferta baja")
     void prioridadOrden_altaAntesQueBaja() {
@@ -358,6 +372,7 @@ public class OfertaMatcherServiceTest {
     // Pool exhausted — una línea no puede entrar en dos ofertas
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("Pool exhaustion - línea consumida por primera oferta no es usada por segunda")
     void poolExhausted_noDuplicateConsumption() {
@@ -381,6 +396,7 @@ public class OfertaMatcherServiceTest {
     // Ahorro calculado correctamente
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("Ahorro = suma precios normales - precioOferta")
     void ahorroCorrecto() {
@@ -406,6 +422,7 @@ public class OfertaMatcherServiceTest {
     // Pool vacío → sin aplicaciones
     // -------------------------------------------------------------------------
 
+    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
     @Test
     @DisplayName("Pool vacío → 0 aplicaciones aunque haya ofertas activas")
     void poolVacio_sinAplicaciones() {
