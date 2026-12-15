@@ -226,6 +226,22 @@ public class ClienteWebController {
         return ResponseEntity.ok(ApiResponse.exito(200, "Sesión iniciada correctamente", resultado.cuenta()));
     }
 
+    // Cierra la sesión del cliente: expira la cookie session_token (Max-Age=0).
+    // La cookie uuid_cliente se conserva; es identidad de dispositivo, no de sesión.
+    // Idempotente: responde 200 aunque no haya cookie activa.
+    @PostMapping("/cuenta/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(HttpServletResponse response) {
+        ResponseCookie cookieToken = ResponseCookie.from("session_token", "")
+                .httpOnly(true)
+                .secure(true)
+                .sameSite("None")
+                .maxAge(Duration.ZERO)
+                .path("/")
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookieToken.toString());
+        return ResponseEntity.ok(ApiResponse.exito(200, "Sesión cerrada correctamente", null));
+    }
+
     // Solicita recuperación de contraseña; siempre responde 200 sin revelar si el correo existe (CA5)
     @PostMapping("/cuenta/recuperar-password")
     public ResponseEntity<ApiResponse<Void>> recuperarPassword(
