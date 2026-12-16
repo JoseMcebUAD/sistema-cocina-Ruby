@@ -1,6 +1,7 @@
 package com.cocinarubi.domain.service.web;
 
 import com.cocinarubi.DBConstants.Estatus;
+import com.cocinarubi.DBConstants.ModoMatchOferta;
 import com.cocinarubi.DBConstants.TipoCatalogoProducto;
 import com.cocinarubi.DBConstants.TipoComida;
 import com.cocinarubi.DBConstants.TipoPedido;
@@ -377,9 +378,13 @@ public class MenuWebService implements IMenuWebService {
                                            Map<Integer, String> nombrePorProducto,
                                            Map<Integer, String> nombrePorCategoria) {
         List<OfertaLineaMenuDTO> lineas = oferta.getLineas().stream()
-                .map(l -> new OfertaLineaMenuDTO(l.getCantidad(),
+                .map(l -> new OfertaLineaMenuDTO(
+                        l.getCantidad(),
                         resolverDescripcion(l, nombrePorComida, nombrePorBasico, nombrePorCombo,
-                                nombrePorProducto, nombrePorCategoria)))
+                                nombrePorProducto, nombrePorCategoria),
+                        resolverTipoEntidad(l.getModoMatch()),
+                        resolverIdReferencia(l),
+                        resolverTipoComidaFiltro(l)))
                 .collect(Collectors.toList());
         return new OfertaMenuDTO(oferta.getIdOferta(), oferta.getNombre(), oferta.getDescripcion(),
                 oferta.getPrecioOferta(), oferta.getTiposPedidoRestriccion(), lineas);
@@ -409,5 +414,35 @@ public class MenuWebService implements IMenuWebService {
             case PRODUCTO_POR_SUBCATEGORIA -> "Producto de subcategoría";
             case PRODUCTO_GENERAL         -> "Producto (cualquiera)";
         };
+    }
+
+    /** Mapea ModoMatchOferta al TipoEntidadOferta correspondiente como String. */
+    private String resolverTipoEntidad(ModoMatchOferta modoMatch) {
+        return switch (modoMatch) {
+            case COMIDA_ESPECIFICA, COMIDA_POR_TIPO                              -> "COMIDA";
+            case BASICO_ESPECIFICO, BASICO_GENERAL                               -> "BASICO";
+            case COMBO_ESPECIFICO, COMBO_GENERAL                                 -> "COMBO";
+            case PRODUCTO_ESPECIFICO, PRODUCTO_POR_CATEGORIA,
+                 PRODUCTO_POR_SUBCATEGORIA, PRODUCTO_GENERAL                     -> "PRODUCTO_COCINA";
+        };
+    }
+
+    /**
+     * Para modos ESPECIFICO y POR_CATEGORIA retorna el idReferencia (id del producto o categoría).
+     * Para modos generales retorna null: el frontend muestra todo el catálogo del tipo.
+     */
+    private Integer resolverIdReferencia(OfertaLineaResponseDTO linea) {
+        return switch (linea.getModoMatch()) {
+            case COMIDA_ESPECIFICA, BASICO_ESPECIFICO,
+                 COMBO_ESPECIFICO, PRODUCTO_ESPECIFICO,
+                 PRODUCTO_POR_CATEGORIA                -> linea.getIdReferencia();
+            default                                    -> null;
+        };
+    }
+
+    /** Solo para slots de tipo COMIDA: "FIJA" o "ESPECIAL". Null en todos los demás. */
+    private String resolverTipoComidaFiltro(OfertaLineaResponseDTO linea) {
+        if (linea.getModoMatch() != ModoMatchOferta.COMIDA_POR_TIPO) return null;
+        return linea.getTipoComidaFiltro() == TipoComida.FIJA ? "FIJA" : "ESPECIAL";
     }
 }
