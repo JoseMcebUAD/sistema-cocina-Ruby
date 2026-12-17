@@ -49,9 +49,18 @@ public class AuthController {
                     new UsernamePasswordAuthenticationToken(dto.nombreUsuario(), dto.contrasena())
             );
             UserDetails principal = (UserDetails) auth.getPrincipal();
-            // Lanza BusinessException(SESION_JEFA_ACTIVA) si ya hay sesion activa y no se fuerza
-            sesionUnicaJefaService.validarYRegistrar(principal, Boolean.TRUE.equals(dto.forzar()));
+            // El token se genera ANTES de registrar la sesion para poder guardar su `jti`
+            // junto al username: es lo que permite revocarlo si mas tarde esa misma JEFA
+            // fuerza el login desde otro dispositivo. Si el registro falla, este token no
+            // se devuelve a nadie y muere aqui.
             String token = jwtService.generarToken(principal);
+            Claims claims = jwtService.extraerClaimsAunqueExpirado(token);
+            // Lanza BusinessException(SESION_JEFA_ACTIVA) si ya hay sesion activa y no se fuerza
+            sesionUnicaJefaService.validarYRegistrar(
+                    principal,
+                    Boolean.TRUE.equals(dto.forzar()),
+                    claims.getId(),
+                    claims.getExpiration().toInstant());
             return ApiResponse.exito(200, "Login exitoso", token);
         } catch (BadCredentialsException e) {
             throw new BusinessException("Credenciales inválidas", HttpStatus.UNAUTHORIZED);
