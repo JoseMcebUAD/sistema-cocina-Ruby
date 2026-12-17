@@ -229,7 +229,7 @@ public class ClienteWebRestTest {
 
     @Test
     @Order(6)
-    @DisplayName("GET /web/pedidos - Con token válido debe retornar lista (puede estar vacía)")
+    @DisplayName("GET /web/pedidos - Con token válido debe retornar un Page con content (puede estar vacío)")
     public void ultimosPedidos_conToken() throws Exception {
         ResponseEntity<String> response = restTemplate.exchange(
                 "/web/pedidos", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class
@@ -239,8 +239,10 @@ public class ClienteWebRestTest {
                 "GET /web/pedidos falló. Body: " + response.getBody());
         JsonNode data = mapper.readTree(response.getBody()).get("data");
         assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
-        assertTrue(data.isArray(), "Se esperaba un array en 'data', tipo recibido: " + data.getNodeType());
-        System.out.println("[OK] ultimos pedidos | count=" + data.size());
+        JsonNode content = data.get("content");
+        assertNotNull(content, "El Page debe exponer el campo 'content'. Body: " + response.getBody());
+        assertTrue(content.isArray(), "Se esperaba un array en 'data.content', tipo recibido: " + content.getNodeType());
+        System.out.println("[OK] ultimos pedidos | count=" + content.size());
     }
 
     @Test
@@ -328,25 +330,56 @@ public class ClienteWebRestTest {
 
     @Test
     @Order(10)
-    @DisplayName("GET /web/pedidos - Debe retornar máximo 5 pedidos del cliente")
-    public void ultimosPedidos_maximo5() throws Exception {
+    @DisplayName("GET /web/pedidos - Sin parametros debe devolver un Page valido con size default 10")
+    public void ultimosPedidos_paginado_sinParametros_devuelvePageValida() throws Exception {
         ResponseEntity<String> response = restTemplate.exchange(
                 "/web/pedidos", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class
         );
 
         assertEquals(HttpStatus.OK, response.getStatusCode(),
-                "GET /web/pedidos (máximo 5) falló. Body: " + response.getBody());
+                "GET /web/pedidos (paginado default) falló. Body: " + response.getBody());
         JsonNode data = mapper.readTree(response.getBody()).get("data");
         assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
-        assertTrue(data.isArray(), "Se esperaba un array en 'data', tipo recibido: " + data.getNodeType());
-        assertTrue(data.size() <= 5, "No debe retornar más de 5 pedidos, recibidos: " + data.size());
-        System.out.println("[OK] maximo 5 pedidos | count=" + data.size());
+        JsonNode content = data.get("content");
+        assertNotNull(content, "El Page debe exponer el campo 'content'. Body: " + response.getBody());
+        assertTrue(content.isArray(), "Se esperaba un array en 'data.content'. Body: " + response.getBody());
+        assertEquals(10, data.get("size").asInt(),
+                "Sin parametros, el size default debe ser 10. Body: " + response.getBody());
+        assertEquals(0, data.get("number").asInt(),
+                "Sin parametros, number debe ser 0. Body: " + response.getBody());
+        assertTrue(content.size() <= 10,
+                "No debe retornar más elementos que el size solicitado. Body: " + response.getBody());
+        System.out.println("[OK] pedidos paginado default | count=" + content.size());
+    }
+
+    @Test
+    @Order(11)
+    @DisplayName("GET /web/pedidos?page=0&size=5 - Debe honrar los parametros de paginacion")
+    public void ultimosPedidos_conParametros_paginaCorrecta() throws Exception {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/pedidos?page=0&size=5", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "GET /web/pedidos?page=0&size=5 falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
+        JsonNode content = data.get("content");
+        assertNotNull(content, "El Page debe exponer el campo 'content'. Body: " + response.getBody());
+        assertTrue(content.isArray(), "Se esperaba un array en 'data.content'. Body: " + response.getBody());
+        assertEquals(5, data.get("size").asInt(),
+                "El size debe reflejar el parametro enviado. Body: " + response.getBody());
+        assertEquals(0, data.get("number").asInt(),
+                "El number debe reflejar el parametro enviado. Body: " + response.getBody());
+        assertTrue(content.size() <= 5,
+                "content no puede superar el size solicitado. Body: " + response.getBody());
+        System.out.println("[OK] pedidos paginado explicito | count=" + content.size());
     }
 
     // ── HU23: Login y recuperación de contraseña ──────────────────────────────
 
     @Test
-    @Order(11)
+    @Order(12)
     @DisplayName("POST /web/cuenta/registro - Debe crear la cuenta y retornar idCuentaClienteWeb, correo y nombre")
     public void registrar_cuentaWeb() throws Exception {
         String json = """
@@ -374,7 +407,7 @@ public class ClienteWebRestTest {
     }
 
     @Test
-    @Order(12)
+    @Order(13)
     @DisplayName("POST /web/cuenta/login - Credenciales correctas → 200 con datos de cuenta y cookies session_token + uuid_cliente (CA1)")
     public void login_credencialesCorrectas() throws Exception {
         String json = """
@@ -408,7 +441,7 @@ public class ClienteWebRestTest {
     }
 
     @Test
-    @Order(13)
+    @Order(14)
     @DisplayName("POST /web/cuenta/login - Contraseña incorrecta → 401 con mensaje genérico (CA2: no revela qué falló)")
     public void login_passwordIncorrecto() throws Exception {
         String json = """
@@ -431,7 +464,7 @@ public class ClienteWebRestTest {
     }
 
     @Test
-    @Order(14)
+    @Order(15)
     @DisplayName("POST /web/cuenta/login - Correo inexistente → 401 con mismo mensaje que password incorrecto (CA2)")
     public void login_correoInexistente() throws Exception {
         String json = """
@@ -454,7 +487,7 @@ public class ClienteWebRestTest {
     }
 
     @Test
-    @Order(15)
+    @Order(16)
     @DisplayName("POST /web/cuenta/recuperar-password - Correo inexistente → 200 (CA5: no revelar si el correo existe)")
     public void recuperarPassword_correoInexistente() throws Exception {
         String json = """
@@ -471,7 +504,7 @@ public class ClienteWebRestTest {
     }
 
     @Test
-    @Order(16)
+    @Order(17)
     @DisplayName("POST /web/cuenta/recuperar-password - Correo existente → mismo 200 que si no existiera (CA5: sin fuga de información)")
     public void recuperarPassword_correoExistente() throws Exception {
         String json = """
