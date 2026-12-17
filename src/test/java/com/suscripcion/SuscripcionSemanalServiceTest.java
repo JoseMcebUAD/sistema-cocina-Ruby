@@ -2,6 +2,7 @@ package com.suscripcion;
 
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
+import com.cocinarubi.dao.ClienteCuentaWebRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
 import com.cocinarubi.domain.entity.SuscripcionSemanal;
 import com.cocinarubi.domain.service.PaqueteTemplateService;
@@ -34,6 +35,10 @@ public class SuscripcionSemanalServiceTest {
     // pero debe existir como mock para que @InjectMocks resuelva el constructor.
     @Mock
     private PaqueteTemplateService paqueteTemplateService;
+
+    // Dependencia nueva del service (HU05) para validar cliente registrado.
+    @Mock
+    private ClienteCuentaWebRepository clienteCuentaWebRepository;
 
     @InjectMocks
     private SuscripcionSemanalService suscripcionSemanalService;

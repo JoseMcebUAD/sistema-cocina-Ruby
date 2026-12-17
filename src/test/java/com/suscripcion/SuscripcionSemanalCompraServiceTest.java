@@ -4,6 +4,7 @@ import com.cocinarubi.DBConstants.Estatus;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
 import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.dao.ClienteCuentaWebRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
 import com.cocinarubi.domain.entity.PaqueteTemplate;
 import com.cocinarubi.domain.entity.PaqueteTemplateComida;
@@ -11,6 +12,7 @@ import com.cocinarubi.domain.entity.SuscripcionSemanal;
 import com.cocinarubi.domain.service.PaqueteTemplateService;
 import com.cocinarubi.domain.service.SuscripcionSemanalService;
 import com.cocinarubi.exception.BusinessException;
+import com.cocinarubi.exception.ErrorCode;
 import com.cocinarubi.presentation.dto.request.SuscripcionSemanalCompraRequestDTO;
 import com.cocinarubi.presentation.dto.response.SuscripcionSemanalResponseDTO;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,11 +26,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
@@ -41,6 +43,7 @@ public class SuscripcionSemanalCompraServiceTest {
 
     @Mock private SuscripcionSemanalRepository suscripcionSemanalRepository;
     @Mock private PaqueteTemplateService paqueteTemplateService;
+    @Mock private ClienteCuentaWebRepository clienteCuentaWebRepository;
 
     @InjectMocks
     private SuscripcionSemanalService suscripcionSemanalService;
@@ -49,6 +52,10 @@ public class SuscripcionSemanalCompraServiceTest {
 
     @BeforeEach
     public void setUp() {
+        // HU05: en los tests HU02 el cliente existe por defecto; lenient para que
+        // los tests HU05 que no llegan a invocarlo no falle por UnnecessaryStubbing.
+        lenient().when(clienteCuentaWebRepository.existsById(99)).thenReturn(true);
+
         template = PaqueteTemplate.builder()
                 .idPaqueteTemplate(10)
                 .nombre("Paquete familiar L-V")
@@ -76,6 +83,7 @@ public class SuscripcionSemanalCompraServiceTest {
         dto.setOrigen(OrigenSuscripcion.WEB);
         return dto;
     }
+
 
     // ── CA1: snapshot al comprar ──────────────────────────────────────────────
 
@@ -260,9 +268,58 @@ public class SuscripcionSemanalCompraServiceTest {
 
         assertEquals("Cliente web #99", resp.getIdentificadorCliente());
         System.out.println("[OK] identificador automático: " + resp.getIdentificadorCliente());
+    }
 
-        // Verifica que no estamos usando listas ni objetos no utilizados
-        List<Integer> dummy = new ArrayList<>();
-        assertNotNull(dummy);
+    // ══════════════════════════════════════════════════════════════════════════
+    // HU05 — Compra restringida a clientes registrados
+    // ══════════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("HU05 CA1: rechaza compra WEB cuando idCuentaClienteWeb es null")
+    public void comprarPaquete_hu05_sinIdCuentaClienteWeb() {
+        SuscripcionSemanalCompraRequestDTO dto = dtoCompra();
+        dto.setIdCuentaClienteWeb(null);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> suscripcionSemanalService.comprarPaquete(dto));
+        assertEquals(ErrorCode.CLIENTE_NO_REGISTRADO, ex.getTipoErrorCode());
+        assertTrue(ex.getMessage().contains("iniciar sesión"));
+        verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
+        verify(paqueteTemplateService, never()).findEntityById(anyInt());
+        System.out.println("[OK] HU05 rechazó compra sin idCuentaClienteWeb");
+    }
+
+    @Test
+    @DisplayName("HU05 CA1: rechaza compra WEB cuando la cuenta no existe en BD")
+    public void comprarPaquete_hu05_cuentaInexistente() {
+        // Override el stub lenient del @BeforeEach: esta cuenta no existe.
+        when(clienteCuentaWebRepository.existsById(99)).thenReturn(false);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> suscripcionSemanalService.comprarPaquete(dtoCompra()));
+        assertEquals(ErrorCode.CLIENTE_NO_REGISTRADO, ex.getTipoErrorCode());
+        verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU05 rechazó compra con cuenta inexistente");
+    }
+
+    @Test
+    @DisplayName("HU05 CA3: origen=COCINA (admin) NO requiere idCuentaClienteWeb")
+    public void comprarPaquete_hu05_cocinaNoRequiereCuenta() {
+        SuscripcionSemanalCompraRequestDTO dto = dtoCompra();
+        dto.setOrigen(OrigenSuscripcion.COCINA);
+        dto.setIdCuentaClienteWeb(null);
+        dto.setIdentificadorCliente("Doña Rubí (pago manual)");
+
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dto);
+
+        assertEquals(OrigenSuscripcion.COCINA, resp.getOrigen());
+        assertNull(resp.getIdCuentaClienteWeb());
+        // El check HU05 debe haberse salteado (verify existsById no fue invocado)
+        verify(clienteCuentaWebRepository, never()).existsById(anyInt());
+        System.out.println("[OK] HU05 permite origen=COCINA sin cuenta web");
     }
 }

@@ -6,5 +6,9 @@ public enum ErrorCode {
     GENERICO,
     CONFIRMATION,
     ADVERTENCIA_ELIMINACION,
-    SESION_JEFA_ACTIVA
+    SESION_JEFA_ACTIVA,
+    /** Compra de subscripción desde canal WEB sin cuenta registrada (HU05). */
+    CLIENTE_NO_REGISTRADO,
+    /** Compra de subscripción mientras ya existe una activa para el cliente (HU03). */
+    SUBSCRIPCION_YA_ACTIVA
 }

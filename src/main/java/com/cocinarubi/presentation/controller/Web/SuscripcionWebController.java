@@ -1,0 +1,67 @@
+package com.cocinarubi.presentation.controller.Web;
+
+import com.cocinarubi.DBConstants.OrigenSuscripcion;
+import com.cocinarubi.domain.entity.Cliente;
+import com.cocinarubi.domain.service.SuscripcionSemanalService;
+import com.cocinarubi.exception.BusinessException;
+import com.cocinarubi.exception.ErrorCode;
+import com.cocinarubi.presentation.dto.request.SuscripcionSemanalCompraRequestDTO;
+import com.cocinarubi.presentation.dto.response.ApiResponse;
+import com.cocinarubi.presentation.dto.response.SuscripcionSemanalResponseDTO;
+import com.cocinarubi.presentation.filter.ClienteSessionFilter;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * Endpoints del canal web para compra de subscripciones.
+ * Capa: Controller — presentación REST.
+ *
+ * <p>Este controller vive bajo {@code /web/suscripciones} que está cubierto
+ * por {@link ClienteSessionFilter}: toda request debe traer un
+ * {@code session_token} válido y expone el {@link Cliente} autenticado en
+ * {@code request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR)}.
+ * HU05 cumple el bloqueo adicional de "cliente debe estar registrado como
+ * cuenta web" en {@link SuscripcionSemanalService#comprarPaquete}.</p>
+ */
+@RestController
+@RequestMapping("/web/suscripciones")
+@Tag(name = "Web - Subscripciones",
+     description = "Compra y consulta de subscripciones desde el canal web (épica Paquete · HU05)")
+public class SuscripcionWebController {
+
+    private final SuscripcionSemanalService suscripcionSemanalService;
+
+    public SuscripcionWebController(SuscripcionSemanalService suscripcionSemanalService) {
+        this.suscripcionSemanalService = suscripcionSemanalService;
+    }
+
+    @PostMapping("/comprar")
+    @Operation(summary = "Compra una subscripción",
+               description = "Requiere cuenta web registrada (HU05). Falla con 401 "
+                       + "CLIENTE_NO_REGISTRADO si el cliente no tiene cuenta.")
+    public ResponseEntity<ApiResponse<SuscripcionSemanalResponseDTO>> comprar(
+            @Valid @RequestBody SuscripcionSemanalCompraRequestDTO dto,
+            HttpServletRequest request) {
+        Cliente cliente = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        // Sanity check: el filter ya rechaza sin session_token, pero si el filter
+        // se mal-configurara, defendemos el endpoint acá en vez de confiar.
+        if (cliente == null) {
+            throw new BusinessException(
+                    "Sesión requerida", HttpStatus.UNAUTHORIZED, ErrorCode.CLIENTE_NO_REGISTRADO);
+        }
+
+        // El canal web FUERZA origen=WEB (no confía en lo que mande el cliente) y
+        // usa el uuid del Cliente autenticado para evitar IDOR vía body.
+        dto.setOrigen(OrigenSuscripcion.WEB);
+        dto.setUuidCliente(cliente.getUuidCliente());
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.exito(201, "Subscripción creada correctamente",
+                        suscripcionSemanalService.comprarPaquete(dto)));
+    }
+}

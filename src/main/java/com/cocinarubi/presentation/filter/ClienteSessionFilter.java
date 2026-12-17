@@ -36,7 +36,9 @@ public class ClienteSessionFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return !path.startsWith("/menu-web") && !path.startsWith("/web/pedidos");
+        return !path.startsWith("/menu-web")
+                && !path.startsWith("/web/pedidos")
+                && !path.startsWith("/web/suscripciones");
     }
 
     @Override

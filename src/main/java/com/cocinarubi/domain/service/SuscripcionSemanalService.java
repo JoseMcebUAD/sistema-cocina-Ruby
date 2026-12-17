@@ -5,6 +5,7 @@ import com.cocinarubi.DBConstants.DiaSemana;
 import com.cocinarubi.DBConstants.Estatus;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
 import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.dao.ClienteCuentaWebRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
 import com.cocinarubi.domain.entity.PaqueteTemplate;
 import com.cocinarubi.domain.entity.PaqueteTemplateComida;
@@ -50,11 +51,14 @@ public class SuscripcionSemanalService {
 
     private final SuscripcionSemanalRepository suscripcionSemanalRepository;
     private final PaqueteTemplateService paqueteTemplateService;
+    private final ClienteCuentaWebRepository clienteCuentaWebRepository;
 
     public SuscripcionSemanalService(SuscripcionSemanalRepository suscripcionSemanalRepository,
-                                     PaqueteTemplateService paqueteTemplateService) {
+                                     PaqueteTemplateService paqueteTemplateService,
+                                     ClienteCuentaWebRepository clienteCuentaWebRepository) {
         this.suscripcionSemanalRepository = suscripcionSemanalRepository;
         this.paqueteTemplateService = paqueteTemplateService;
+        this.clienteCuentaWebRepository = clienteCuentaWebRepository;
     }
 
     @Transactional(readOnly = true)
@@ -150,6 +154,20 @@ public class SuscripcionSemanalService {
      */
     @Transactional
     public SuscripcionSemanalResponseDTO comprarPaquete(SuscripcionSemanalCompraRequestDTO dto) {
+        OrigenSuscripcion origen = dto.getOrigen() != null ? dto.getOrigen() : OrigenSuscripcion.WEB;
+
+        // HU05: en el canal WEB solo compran clientes con cuenta registrada.
+        // El controller admin (origen=COCINA) puede crear a nombre de cualquier
+        // identificador manual y por eso se exime del chequeo.
+        if (origen == OrigenSuscripcion.WEB) {
+            Integer idCuenta = dto.getIdCuentaClienteWeb();
+            if (idCuenta == null || !clienteCuentaWebRepository.existsById(idCuenta)) {
+                throw new BusinessException(
+                        "Debes iniciar sesión o registrarte para comprar una subscripción",
+                        HttpStatus.UNAUTHORIZED, ErrorCode.CLIENTE_NO_REGISTRADO);
+            }
+        }
+
         PaqueteTemplate template = paqueteTemplateService.findEntityById(dto.getIdPaqueteTemplate());
 
         if (template.getEstatus() != Estatus.DISPONIBLE) {
@@ -166,7 +184,6 @@ public class SuscripcionSemanalService {
         LocalDate fechaInicio = primerDiaHabilitado(fechaBase, habilitados);
         LocalDate fechaExpiracion = ultimoDiaDelPeriodo(fechaInicio, habilitados, template.getDuracionSemanas());
 
-        OrigenSuscripcion origen = dto.getOrigen() != null ? dto.getOrigen() : OrigenSuscripcion.WEB;
         String identificador = dto.getIdentificadorCliente() != null && !dto.getIdentificadorCliente().isBlank()
                 ? dto.getIdentificadorCliente().trim()
                 : "Cliente web #" + (dto.getIdCuentaClienteWeb() != null ? dto.getIdCuentaClienteWeb() : "?");
