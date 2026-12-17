@@ -24,7 +24,10 @@ import com.cocinarubi.presentation.dto.web.RegistroWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
 import com.cocinarubi.presentation.filter.ClienteSessionFilter;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -137,16 +140,22 @@ public class ClienteWebController {
         return ResponseEntity.ok(ApiResponse.exito(200, mensaje, rutas));
     }
 
-    // Retorna los últimos pedidos del cliente autenticado (resuelto desde el session token)
+    // Retorna el historial paginado de pedidos del cliente autenticado (resuelto desde el session token)
     // TODO HU22/HU23: cuando el cliente tenga cuenta (idUsuarioWeb != null), llamar a
     //   ultimosPedidosCuenta(uuid, idUsuarioWeb) para devolver el historial combinado.
+    @Operation(
+            summary = "Historial paginado de pedidos del cliente",
+            description = "Parametros: page (default 0), size (default 10). Orden: fecha de expedicion descendente."
+    )
     @GetMapping("/pedidos")
-    public ResponseEntity<ApiResponse<List<PedidoResponseDTO>>> ultimosPedidos(
-            HttpServletRequest request) {
+    public ResponseEntity<ApiResponse<Page<PedidoResponseDTO>>> ultimosPedidos(
+            HttpServletRequest request,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
         // ClienteSessionFilter: valida el session token y expone el Cliente autenticado
         Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
         return ResponseEntity.ok(ApiResponse.exito(200, "Pedidos obtenidos correctamente",
-                clienteWebService.ultimosPedidos(autenticado.getUuidCliente())));
+                clienteWebService.ultimosPedidos(autenticado.getUuidCliente(), PageRequest.of(page, size))));
     }
 
     // Consulta el estatus y la tarifa de un código de cliente especial

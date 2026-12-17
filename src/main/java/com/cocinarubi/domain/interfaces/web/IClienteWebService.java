@@ -6,6 +6,8 @@ import com.cocinarubi.presentation.dto.web.LoginWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 
@@ -23,8 +25,8 @@ public interface IClienteWebService {
 
     List<RutaWebResponseDTO> rutasPorUbicacion(double lat, double lng);
 
-    /** Historial de pedidos para un cliente invitado (sin cuenta). */
-    List<PedidoResponseDTO> ultimosPedidos(String uuidCliente);
+    /** Historial paginado de pedidos para un cliente invitado (sin cuenta). */
+    Page<PedidoResponseDTO> ultimosPedidos(String uuidCliente, Pageable pageable);
 
     /**
      * Historial combinado para un cliente autenticado: incluye pedidos del dispositivo

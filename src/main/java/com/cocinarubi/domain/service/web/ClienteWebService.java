@@ -23,7 +23,9 @@ import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
 import com.cocinarubi.util.HashUtils;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -167,12 +169,10 @@ public class ClienteWebService implements IClienteWebService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<PedidoResponseDTO> ultimosPedidos(String uuidCliente) {
+    public Page<PedidoResponseDTO> ultimosPedidos(String uuidCliente, Pageable pageable) {
         return pedidoRepository
-                .findTop5ByUuidClienteOrderByFechaExpedicionPedidoDesc(uuidCliente)
-                .stream()
-                .map(pedidoMapper::toResponseDTO)
-                .toList();
+                .findPorUuidClientePaginado(uuidCliente, pageable)
+                .map(pedidoMapper::toResponseDTO);
     }
 
     /**

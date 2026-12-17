@@ -77,10 +77,17 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
             @Param("hasta") LocalDateTime hasta);
 
     /**
-     * Página de pedidos filtrada por rango de fechas, tipo y origen.
-     * Usada por VistaResumenPedidoService para construir el detalle completo en /metricas.
+     * Historial paginado de pedidos del cliente invitado (identificado solo por uuidCliente).
+     * Alimenta GET /web/pedidos. Orden: fecha de expedición descendente.
      */
-    List<Pedido> findTop5ByUuidClienteOrderByFechaExpedicionPedidoDesc(String uuidCliente);
+    @Query("""
+            SELECT p FROM Pedido p
+            WHERE p.uuidCliente = :uuidCliente
+            ORDER BY p.fechaExpedicionPedido DESC
+            """)
+    Page<Pedido> findPorUuidClientePaginado(
+            @Param("uuidCliente") String uuidCliente,
+            Pageable pageable);
 
     /**
      * Asocia en bloque los pedidos de un dispositivo a una cuenta web recién creada o autenticada.
