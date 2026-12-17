@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -321,5 +322,70 @@ public class SuscripcionSemanalCompraServiceTest {
         // El check HU05 debe haberse salteado (verify existsById no fue invocado)
         verify(clienteCuentaWebRepository, never()).existsById(anyInt());
         System.out.println("[OK] HU05 permite origen=COCINA sin cuenta web");
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // HU03 — No acumulable
+    // ══════════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("HU03 CA1: rechaza compra si el cliente ya tiene una subscripción activa")
+    public void comprarPaquete_hu03_ya_hay_activa() {
+        SuscripcionSemanal activa = SuscripcionSemanal.builder()
+                .idSuscripcionSemanal(77)
+                .idCuentaClienteWeb(99)
+                .activo(true)
+                .fechaExpiracion(java.time.LocalDate.of(2099, 12, 31))
+                .build();
+        when(suscripcionSemanalRepository
+                .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        eq(99), any(java.time.LocalDate.class)))
+                .thenReturn(java.util.Optional.of(activa));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> suscripcionSemanalService.comprarPaquete(dtoCompra()));
+
+        assertEquals(ErrorCode.SUBSCRIPCION_YA_ACTIVA, ex.getTipoErrorCode());
+        assertTrue(ex.getMessage().contains("2099-12-31"),
+                "El mensaje debe incluir la fecha de expiración: " + ex.getMessage());
+        verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 rechazó compra con subscripción activa hasta " + activa.getFechaExpiracion());
+    }
+
+    @Test
+    @DisplayName("HU03 CA2: permite compra cuando la anterior ya expiró (Optional.empty)")
+    public void comprarPaquete_hu03_anterior_expirada() {
+        // Default del mock devuelve Optional.empty → sin activa.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertNotNull(resp);
+        assertEquals(99, resp.getIdCuentaClienteWeb());
+        verify(suscripcionSemanalRepository).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 permitió compra sin activa previa");
+    }
+
+    @Test
+    @DisplayName("HU03: no valida acumulación si no hay idCuentaClienteWeb (ej. COCINA con identificador libre)")
+    public void comprarPaquete_hu03_sin_cuenta_no_valida() {
+        SuscripcionSemanalCompraRequestDTO dto = dtoCompra();
+        dto.setOrigen(OrigenSuscripcion.COCINA);
+        dto.setIdCuentaClienteWeb(null);
+        dto.setIdentificadorCliente("Walkin manual");
+
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        suscripcionSemanalService.comprarPaquete(dto);
+
+        // El query de HU03 NO se invoca cuando no hay cuenta.
+        verify(suscripcionSemanalRepository, never())
+                .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        any(), any());
+        System.out.println("[OK] HU03 no se ejecuta sin idCuentaClienteWeb");
     }
 }

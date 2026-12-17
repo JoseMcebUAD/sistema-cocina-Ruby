@@ -176,6 +176,21 @@ public class SuscripcionSemanalService {
                     HttpStatus.CONFLICT, ErrorCode.VALIDACION);
         }
 
+        // HU03: bloquea compras acumulables. Se aplica siempre que haya cuenta
+        // web asociada (sin importar origen) para que un admin que compra a
+        // nombre de un registrado tampoco acumule.
+        if (dto.getIdCuentaClienteWeb() != null) {
+            LocalDate hoy = LocalDate.now(Constants.ZONA_MERIDA);
+            suscripcionSemanalRepository
+                    .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                            dto.getIdCuentaClienteWeb(), hoy)
+                    .ifPresent(activa -> {
+                        throw new BusinessException(
+                                "Ya tienes una subscripción activa hasta " + activa.getFechaExpiracion(),
+                                HttpStatus.CONFLICT, ErrorCode.SUBSCRIPCION_YA_ACTIVA);
+                    });
+        }
+
         Set<DiaSemana> habilitados = parsearDias(template.getDiasHabilitados());
         LocalDate hoy = LocalDate.now(Constants.ZONA_MERIDA);
         LocalDate fechaBase = template.getFechaInicioOpcional() != null

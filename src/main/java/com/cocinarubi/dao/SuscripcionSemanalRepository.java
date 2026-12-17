@@ -22,4 +22,12 @@ public interface SuscripcionSemanalRepository extends JpaRepository<SuscripcionS
     boolean existsByCodigoRecuperacion(String codigoRecuperacion);
 
     Optional<SuscripcionSemanal> findByUuidCliente(String uuidCliente);
+
+    /**
+     * HU03: devuelve la subscripción activa del cliente web (si existe) para
+     * bloquear compras acumulables. Se considera "activa" cuando el flag
+     * {@code activo=true} y {@code fecha_expiracion >= hoy}.
+     */
+    Optional<SuscripcionSemanal> findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+            Integer idCuentaClienteWeb, LocalDate hoy);
 }
