@@ -211,7 +211,11 @@ public class CatalogoPedidoService {
             for (int i = 0; i < dtos.size(); i++) {
                 if (!complementos.get(i).isCobrarSiempre()) {
                     BigDecimal precio = dtos.get(i).getPrecioUnitario();
-                    if (precio != null && precio.compareTo(BigDecimal.ZERO) > 0) {
+                    // Un excedente "cubre" su slot si manda el precio del catálogo,
+                    // aunque ese precio sea $0.00 (complemento gratuito configurado así).
+                    BigDecimal precioEntidad = complementos.get(i).getPrecioExtra() != null
+                            ? complementos.get(i).getPrecioExtra() : BigDecimal.ZERO;
+                    if (precio != null && precio.compareTo(precioEntidad) == 0) {
                         noCobrarConPrecio++;
                     }
                 }
@@ -242,7 +246,9 @@ public class CatalogoPedidoService {
                     precio = BigDecimal.ZERO;
                     slotsUsados++;
                 } else {
-                    if (precio == null || precio.compareTo(BigDecimal.ZERO) == 0) {
+                    // Excedente: debe traer precioUnitario (aunque sea $0.00 cuando el catálogo
+                    // también vale $0.00). Solo se rechaza si llega null — precio desconocido.
+                    if (precio == null) {
                         throw new BusinessException(
                                 "El complemento '" + complemento.getNombreComplemento()
                                         + "' excede el límite gratuito y debe llevar un precio en la solicitud.",
