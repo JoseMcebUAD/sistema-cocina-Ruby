@@ -167,6 +167,16 @@ public class PaqueteTemplateService {
                         "Paquete no encontrado con id: " + id, HttpStatus.NOT_FOUND));
     }
 
+    /**
+     * Resuelve nombres de productos para una lista de templates (máx 4 queries,
+     * una por tipo). Usado por {@code SuscripcionSemanalService} para poblar el
+     * snapshot inmutable de {@code suscripcion_semanal_comida} al momento de
+     * comprar (HU02).
+     */
+    public Map<TipoLineaCombo, Map<Integer, String>> resolverNombresPara(List<PaqueteTemplate> templates) {
+        return resolverNombres(templates);
+    }
+
     // ── Validaciones ───────────────────────────────────────────────────────────
 
     /**

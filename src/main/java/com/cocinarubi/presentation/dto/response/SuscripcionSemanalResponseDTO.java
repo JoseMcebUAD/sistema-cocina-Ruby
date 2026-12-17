@@ -5,6 +5,7 @@ import com.cocinarubi.DBConstants.OrigenSuscripcion;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 public class SuscripcionSemanalResponseDTO {
 
@@ -26,6 +27,7 @@ public class SuscripcionSemanalResponseDTO {
     private LocalDate fechaExpiracion;
     private Integer duracionSemanas;
     private String diasHabilitados;
+    private List<SuscripcionSemanalComidaResponseDTO> comidas;
 
     public SuscripcionSemanalResponseDTO() {}
 
@@ -93,4 +95,7 @@ public class SuscripcionSemanalResponseDTO {
 
     public String getDiasHabilitados() { return diasHabilitados; }
     public void setDiasHabilitados(String diasHabilitados) { this.diasHabilitados = diasHabilitados; }
+
+    public List<SuscripcionSemanalComidaResponseDTO> getComidas() { return comidas; }
+    public void setComidas(List<SuscripcionSemanalComidaResponseDTO> comidas) { this.comidas = comidas; }
 }
