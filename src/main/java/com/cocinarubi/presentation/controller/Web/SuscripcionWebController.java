@@ -28,10 +28,18 @@ import org.springframework.web.bind.annotation.*;
  * HU05 cumple el bloqueo adicional de "cliente debe estar registrado como
  * cuenta web" en {@link SuscripcionSemanalService#comprarPaquete}.</p>
  */
+/**
+ * <b>HU04 — Sin reembolso ni cancelación.</b> Este controller expone compra
+ * y (a futuro) consulta, pero <i>no</i> expone endpoints de cancelación ni
+ * reembolso, por decisión de producto. La ausencia es intencional: cualquier
+ * ruta ``DELETE /web/suscripciones/{id}``, ``POST .../cancelar`` o
+ * ``POST .../reembolsar`` debe resolver en 404 y mantenerse así.
+ */
 @RestController
 @RequestMapping("/web/suscripciones")
 @Tag(name = "Web - Subscripciones",
-     description = "Compra y consulta de subscripciones desde el canal web (épica Paquete · HU05)")
+     description = "Compra de subscripciones desde el canal web (épica Paquete · HU05). "
+             + "NO admite cancelación ni reembolso — ver HU04.")
 public class SuscripcionWebController {
 
     private final SuscripcionSemanalService suscripcionSemanalService;
