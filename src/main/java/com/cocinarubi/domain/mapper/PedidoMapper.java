@@ -189,6 +189,9 @@ public class PedidoMapper {
         dto.setTarifasEspeciales(tarifasEspeciales);
         dto.setNombreCliente(resolverNombreCliente(pedido, nombresPorUuid));
         dto.setTipoDescuento(pedido.getTipoDescuento());
+        // null mientras el pedido WEB sigue en la ventana de 3 min: la web lo usa
+        // para derivar el estado "en_ventana" y bloquear la cancelación.
+        dto.setConfirmadoCocinaEn(pedido.getConfirmadoCocinaEn());
         if (!pedido.getOfertasPedido().isEmpty()) {
             List<OfertaPedidoResponseDTO> ofertasAplicadas = pedido.getOfertasPedido().stream()
                     .map(ofertaMapper::toOfertaPedidoResponse)

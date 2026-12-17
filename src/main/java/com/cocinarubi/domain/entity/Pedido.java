@@ -107,6 +107,12 @@ public class Pedido {
     @Column(name = "id_usuario_web")
     private Integer idUsuarioWeb;
 
+    // Instante en que el pedido WEB pasó de la ventana de prórroga a cocina.
+    // NULL mientras el cliente todavía puede editarlo; con valor queda "en cocina"
+    // y lo recoge el dashboard mobile y la auto-impresión.
+    @Column(name = "confirmado_cocina_en")
+    private LocalDateTime confirmadoCocinaEn;
+
 
     @Builder.Default
     @OneToOne(mappedBy = "pedido", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

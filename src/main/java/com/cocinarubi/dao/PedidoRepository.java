@@ -22,7 +22,33 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
 
     /*SOCKETS */
 
-    List<Pedido> findByPedidoCreadoDesdeAndImpresoFalse(PedidoCreadoDesde pedidoCreadoDesde);
+    /**
+     * Pedidos sin imprimir del canal indicado que ya pasaron la ventana de prórroga.
+     * Filtra {@code confirmadoCocinaEn IS NOT NULL} para que los pedidos WEB todavía
+     * editables (dentro de los 3 min) no aparezcan en el dashboard de cocina.
+     */
+    @Query("""
+            SELECT p FROM Pedido p
+            WHERE p.pedidoCreadoDesde = :creadoDesde
+              AND p.impreso = false
+              AND p.confirmadoCocinaEn IS NOT NULL
+            """)
+    List<Pedido> findByPedidoCreadoDesdeAndImpresoFalse(
+            @Param("creadoDesde") PedidoCreadoDesde pedidoCreadoDesde);
+
+    /**
+     * Pedidos WEB que siguen dentro de la ventana de prórroga pero cuyo límite ya expiró.
+     * Alimenta al {@code VentanaConfirmacionScheduler} para confirmarlos en batch a cocina.
+     */
+    @Query("""
+            SELECT p FROM Pedido p
+            WHERE p.pedidoCreadoDesde = :creadoDesde
+              AND p.confirmadoCocinaEn IS NULL
+              AND p.fechaExpedicionPedido <= :limite
+            """)
+    List<Pedido> findVentanaExpirada(
+            @Param("creadoDesde") PedidoCreadoDesde pedidoCreadoDesde,
+            @Param("limite") LocalDateTime limite);
 
     /**
      * Marca el pedido como impreso solo si aún no lo estaba (impreso = false).
@@ -33,8 +59,22 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
     @Query("UPDATE Pedido p SET p.impreso = true WHERE p.idPedido = :id AND p.impreso = false")
     int marcarImpresoSiNoImpreso(@Param("id") int id);
 
+    /**
+     * Conteo del dashboard mobile: solo pedidos ya confirmados a cocina
+     * ({@code confirmadoCocinaEn IS NOT NULL}). Los que todavía están en la
+     * ventana de prórroga no se cuentan, igual que no se muestran.
+     */
+    @Query("""
+            SELECT COUNT(p) FROM Pedido p
+            WHERE p.pedidoCreadoDesde = :creadoDesde
+              AND p.impreso = false
+              AND p.confirmadoCocinaEn IS NOT NULL
+              AND p.fechaExpedicionPedido BETWEEN :desde AND :hasta
+            """)
     long countByPedidoCreadoDesdeAndImpresoFalseAndFechaExpedicionPedidoBetween(
-            PedidoCreadoDesde pedidoCreadoDesde, LocalDateTime desde, LocalDateTime hasta);
+            @Param("creadoDesde") PedidoCreadoDesde pedidoCreadoDesde,
+            @Param("desde") LocalDateTime desde,
+            @Param("hasta") LocalDateTime hasta);
 
     /**
      * Página de pedidos filtrada por rango de fechas, tipo y origen.

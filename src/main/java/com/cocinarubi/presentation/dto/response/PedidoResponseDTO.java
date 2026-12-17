@@ -36,6 +36,12 @@ public class PedidoResponseDTO {
     private TipoDescuento tipoDescuento;
     private boolean pagado;
     private boolean impreso;
+    /**
+     * Instante en que el pedido salió de la ventana de prórroga y se envió a cocina.
+     * {@code null} significa que el pedido aún está dentro de la ventana de 3 minutos
+     * y el cliente puede editarlo; los dashboards de cocina lo ignoran en ese estado.
+     */
+    private LocalDateTime confirmadoCocinaEn;
     private String comentario;
     private List<ComidaPedidoResponseDTO> comidas;
     private List<DesayunoPedidoResponseDTO> desayunos;
@@ -128,6 +134,9 @@ public class PedidoResponseDTO {
 
     public boolean isImpreso() { return impreso; }
     public void setImpreso(boolean impreso) { this.impreso = impreso; }
+
+    public LocalDateTime getConfirmadoCocinaEn() { return confirmadoCocinaEn; }
+    public void setConfirmadoCocinaEn(LocalDateTime confirmadoCocinaEn) { this.confirmadoCocinaEn = confirmadoCocinaEn; }
 
     public String getComentario() { return comentario; }
     public void setComentario(String comentario) { this.comentario = comentario; }

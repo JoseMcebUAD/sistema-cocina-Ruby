@@ -40,7 +40,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.mockito.Mockito.spy;
-import org.springframework.context.ApplicationEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
@@ -517,20 +516,17 @@ public class PedidoServiceTest {
     }
 
     @Test
-    @DisplayName("save - Pedido WEB+EFECTIVO publica PedidoAutoImpresionJefaEvent con el id del pedido guardado")
-    public void save_webEfectivo_publicaEventoAutoImpresionJefa() {
+    @DisplayName("save - Pedido WEB+EFECTIVO NO publica PedidoAutoImpresionJefaEvent (diferido al scheduler tras ventana de 3 min)")
+    public void save_webEfectivo_noPublicaEventoAutoImpresionJefa() {
         when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(30));
         when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenReturn(PEDIDO_PREPARED);
 
         pedidoService.save(crearDtoWebEfectivo());
 
-        ArgumentCaptor<ApplicationEvent> captor = ArgumentCaptor.forClass(ApplicationEvent.class);
-        verify(eventPublisher, atLeastOnce()).publishEvent(captor.capture());
-        boolean tieneEventoJefa = captor.getAllValues().stream()
-                .anyMatch(e -> e instanceof PedidoAutoImpresionJefaEvent
-                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == PEDIDO_PREPARED.getIdPedido());
-        assertTrue(tieneEventoJefa, "Debe publicarse PedidoAutoImpresionJefaEvent con el idPedido del pedido guardado");
-        System.out.println("[OK] save WEB+EFECTIVO publicó PedidoAutoImpresionJefaEvent");
+        // La auto-impresión se difiere: PedidoWebService.confirmarACocina() la dispara
+        // cuando VentanaConfirmacionScheduler detecta que venció la ventana de 3 min.
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+        System.out.println("[OK] save WEB+EFECTIVO NO publicó PedidoAutoImpresionJefaEvent (diferido al scheduler)");
     }
 
     @Test

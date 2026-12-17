@@ -2,6 +2,7 @@ package com.cocinarubi.domain.service.web;
 
 import com.cocinarubi.Constants;
 import com.cocinarubi.DBConstants.Estatus;
+import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.PedidoCreadoDesde;
 import com.cocinarubi.DBConstants.TipoHorario;
 import com.cocinarubi.DBConstants.TipoPedido;
@@ -20,6 +21,8 @@ import com.cocinarubi.domain.service.CatalogoPedidoService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
 import com.cocinarubi.domain.service.PedidoService;
 import com.cocinarubi.domain.service.RutaService;
+import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
+import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.request.PedidoDomicilioDTO;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
@@ -42,6 +45,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -52,6 +56,13 @@ import java.util.Optional;
  */
 @Service
 public class PedidoWebService extends PedidoService {
+
+    /**
+     * Ventana de prórroga del canal WEB. El pedido queda guardado pero no se
+     * propaga al dashboard ni se imprime hasta que expiran estos minutos; durante
+     * ese tiempo el cliente puede editarlo desde "Mis pedidos".
+     */
+    public static final int VENTANA_CONFIRMACION_MINUTOS = 3;
 
     private static final Map<DayOfWeek, String> DIA_SEMANA = Map.of(
             DayOfWeek.MONDAY,    "L",
@@ -69,6 +80,7 @@ public class PedidoWebService extends PedidoService {
     private final RutaService rutaService;
     private final HttpServletRequest httpRequest;
     private final CodigoClienteRepository codigoClienteRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public PedidoWebService(PedidoRepository pedidoRepository,
                             PedidoValidationImp pedidoValidation,
@@ -91,6 +103,40 @@ public class PedidoWebService extends PedidoService {
         this.rutaService = rutaService;
         this.httpRequest = httpRequest;
         this.codigoClienteRepository = codigoClienteRepository;
+        this.eventPublisher = eventPublisher;
+    }
+
+    /**
+     * Cierra la ventana de prórroga de un lote de pedidos: sella su
+     * {@code confirmadoCocinaEn}, dispara un único {@link PedidoWebActualizadoEvent}
+     * para refrescar el dashboard mobile y un {@link PedidoAutoImpresionJefaEvent}
+     * por cada pedido en EFECTIVO para que la jefa imprima su ticket final.
+     *
+     * <p>Lo llama {@code VentanaConfirmacionScheduler} cuando detecta pedidos cuyo
+     * sello de creación supera {@link #VENTANA_CONFIRMACION_MINUTOS}. El broadcast
+     * STOMP sale una sola vez por ciclo aunque se confirmen N pedidos, para no
+     * inundar al cliente del WebSocket con N copias del mismo "pedidos cambiaron".
+     */
+    @Transactional
+    public void confirmarACocina(List<Pedido> pedidos) {
+        if (pedidos == null || pedidos.isEmpty()) return;
+
+        LocalDateTime ahora = LocalDateTime.now(Constants.ZONA_MERIDA);
+        for (Pedido pedido : pedidos) {
+            pedido.setConfirmadoCocinaEn(ahora);
+        }
+        pedidoRepository.saveAll(pedidos);
+
+        // Un único refresh del listado de pedidos WEB sin imprimir (contador + lista)
+        eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+
+        // Auto-impresión: mismo criterio que antes en save() — solo EFECTIVO
+        for (Pedido pedido : pedidos) {
+            if (MetodoPago.EFECTIVO.equals(pedido.getMetodoPagoPrincipal())) {
+                eventPublisher.publishEvent(
+                        new PedidoAutoImpresionJefaEvent(this, pedido.getIdPedido()));
+            }
+        }
     }
 
     @Override
@@ -251,18 +297,21 @@ public class PedidoWebService extends PedidoService {
         }
     }
 
+    /**
+     * La ventana se cierra cuando {@code confirmadoCocinaEn} queda con valor: ese
+     * sello lo pone el scheduler justo al expirar los 3 min y es la señal
+     * autoritativa de que el pedido ya salió a cocina. Comparar con la hora actual
+     * sería redundante y abriría una grieta entre el límite del cliente y el del
+     * servidor cuando sus relojes difieren.
+     */
     private void verificarVentanaEdicion(int id) {
         Pedido pedido = pedidoRepository.findById(id)
                 .orElseThrow(() -> new BusinessException("Pedido no encontrado", HttpStatus.NOT_FOUND));
 
-        LocalDateTime ahora = LocalDateTime.now(Constants.ZONA_MERIDA);
-        LocalDateTime creacion = pedido.getFechaExpedicionPedido();
-        long minutosTranscurridos = java.time.Duration.between(creacion, ahora).toMinutes();
-
-        if (minutosTranscurridos >= 5) {
+        if (pedido.getConfirmadoCocinaEn() != null) {
             throw new BusinessException(
-                    "No es posible modificar el pedido: han pasado " + minutosTranscurridos
-                            + " minutos desde su creación (límite: 5 minutos)",
+                    "No es posible modificar el pedido: ya fue enviado a cocina (ventana de "
+                            + VENTANA_CONFIRMACION_MINUTOS + " minutos cerrada)",
                     HttpStatus.UNPROCESSABLE_ENTITY);
         }
     }
