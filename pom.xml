@@ -207,7 +207,12 @@
                 <configuration>
                     <excludes>
                         <exclude>**/printer/**</exclude>
-                        <exclude>**/cocinarubi/**</exclude>
+                        <!-- Solo el test de arranque del contexto: necesita MySQL y Redis
+                             levantados. Antes se excluia todo **/cocinarubi/**, que de paso
+                             se comia los unicos tests unitarios del arbol
+                             (SesionUnicaJefaServiceTest y CorteCajaImpresionServiceTest):
+                             pasaban por verdes sin haberse ejecutado nunca. -->
+                        <exclude>**/cocinarubi/ApplicationTests.java</exclude>
                     </excludes>
                     <trimStackTrace>true</trimStackTrace>
                     <redirectTestOutputToFile>true</redirectTestOutputToFile>
