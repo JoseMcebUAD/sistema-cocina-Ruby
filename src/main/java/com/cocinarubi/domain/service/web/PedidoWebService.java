@@ -47,6 +47,7 @@ import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -299,17 +300,20 @@ public class PedidoWebService extends PedidoService {
     }
 
     /**
-     * Garantiza que el método de pago elegido al confirmar el pedido sea inmutable
-     * desde el canal web. El cliente del link puede editar contenido durante la
-     * ventana de prórroga de 3 min, pero el método de pago queda sellado desde
-     * la creación. Cocina/jefa siguen pudiendo corregirlo vía
+     * Garantiza que ambos campos del método de pago sean inmutables desde el canal
+     * web una vez creado el pedido. Compara con {@link Objects#equals} para cerrar
+     * dos puertas traseras: (1) el cliente que envía {@code null} en el DTO no
+     * puede borrar el valor persistido, porque {@code super.update()} sobreescribe
+     * los dos campos sin discriminar; (2) {@code metodoPagoSecundario} se protege
+     * con la misma regla que el principal porque la HU habla de "método de pago"
+     * en general. Cocina/jefa siguen pudiendo corregirlos vía
      * {@code PATCH /pedido/{id}/metodo-pago} porque ese endpoint no pasa por aquí.
      */
     private void verificarMetodoPagoInmutable(int id, PedidoRequestDTO dto) {
-        if (dto.getMetodoPagoPrincipal() == null) return;
         Pedido pedido = pedidoRepository.findById(id)
                 .orElseThrow(() -> new BusinessException("Pedido no encontrado", HttpStatus.NOT_FOUND));
-        if (!dto.getMetodoPagoPrincipal().equals(pedido.getMetodoPagoPrincipal())) {
+        if (!Objects.equals(dto.getMetodoPagoPrincipal(), pedido.getMetodoPagoPrincipal())
+                || !Objects.equals(dto.getMetodoPagoSecundario(), pedido.getMetodoPagoSecundario())) {
             throw new BusinessException(
                     "El método de pago no se puede modificar una vez confirmado el pedido",
                     HttpStatus.UNPROCESSABLE_ENTITY);
