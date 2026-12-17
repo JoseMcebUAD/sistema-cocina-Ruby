@@ -30,4 +30,13 @@ public interface SuscripcionSemanalRepository extends JpaRepository<SuscripcionS
      */
     Optional<SuscripcionSemanal> findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
             Integer idCuentaClienteWeb, LocalDate hoy);
+
+    /**
+     * HU26: devuelve la subscripción activa del dispositivo autenticado (si
+     * existe). Usa el {@code uuid_cliente} del {@link com.cocinarubi.domain.entity.Cliente}
+     * expuesto por {@code ClienteSessionFilter}, evitando que el frontend tenga
+     * que mandar el {@code idCuentaClienteWeb} (anti-IDOR en el GET).
+     */
+    Optional<SuscripcionSemanal> findFirstByUuidClienteAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+            String uuidCliente, LocalDate hoy);
 }

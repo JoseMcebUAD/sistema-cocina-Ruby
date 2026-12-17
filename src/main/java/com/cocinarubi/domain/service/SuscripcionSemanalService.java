@@ -138,6 +138,21 @@ public class SuscripcionSemanalService {
                         "Suscripción semanal no encontrada con id: " + id, HttpStatus.NOT_FOUND));
     }
 
+    /**
+     * HU26: busca la subscripción activa del dispositivo autenticado por su
+     * {@code uuid_cliente}. "Activa" = {@code activo=true AND fecha_expiracion >= hoy}.
+     * Devuelve {@code Optional.empty()} si no hay (cliente sin subscripción).
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<SuscripcionSemanalResponseDTO> buscarActivaPorUuid(String uuidCliente) {
+        if (uuidCliente == null || uuidCliente.isBlank()) return java.util.Optional.empty();
+        java.time.LocalDate hoy = java.time.LocalDate.now(Constants.ZONA_MERIDA);
+        return suscripcionSemanalRepository
+                .findFirstByUuidClienteAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        uuidCliente, hoy)
+                .map(this::toResponseDTO);
+    }
+
     // ══════════════════════════════════════════════════════════════════════════
     // Épica Paquete · HU02 — Snapshot inmutable al comprar
     // ══════════════════════════════════════════════════════════════════════════

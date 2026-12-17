@@ -55,6 +55,20 @@ public class SuscripcionWebController {
         this.paqueteTemplateService = paqueteTemplateService;
     }
 
+    @GetMapping("/mi-activa")
+    @Operation(summary = "Devuelve la subscripción activa del cliente (si hay)",
+               description = "HU26. Busca por uuid_cliente del Cliente autenticado para no "
+                       + "exponer el idCuentaClienteWeb en el GET. Retorna data=null si no hay activa.")
+    public ResponseEntity<ApiResponse<SuscripcionSemanalResponseDTO>> miActiva(HttpServletRequest request) {
+        Cliente cliente = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        if (cliente == null) {
+            throw new BusinessException("Sesión requerida", HttpStatus.UNAUTHORIZED, ErrorCode.CLIENTE_NO_REGISTRADO);
+        }
+        return suscripcionSemanalService.buscarActivaPorUuid(cliente.getUuidCliente())
+                .map(dto -> ResponseEntity.ok(ApiResponse.exito(200, "Subscripción activa", dto)))
+                .orElseGet(() -> ResponseEntity.ok(ApiResponse.exito(200, "Sin subscripción activa", null)));
+    }
+
     @GetMapping("/catalogo")
     @Operation(summary = "Lista paquetes DISPONIBLES para comprar",
                description = "Reusa PaqueteTemplate.findDisponibles. Requiere session_token "
