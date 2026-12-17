@@ -83,7 +83,7 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
     @Query("""
             SELECT p FROM Pedido p
             WHERE p.uuidCliente = :uuidCliente
-            ORDER BY p.fechaExpedicionPedido DESC
+            ORDER BY p.fechaExpedicionPedido DESC, p.idPedido DESC
             """)
     Page<Pedido> findPorUuidClientePaginado(
             @Param("uuidCliente") String uuidCliente,

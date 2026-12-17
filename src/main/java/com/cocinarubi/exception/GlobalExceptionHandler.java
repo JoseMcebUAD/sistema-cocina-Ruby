@@ -4,6 +4,7 @@ import com.cocinarubi.domain.entity.Usuario;
 import com.cocinarubi.domain.service.ErrorLogService;
 import com.cocinarubi.presentation.dto.response.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -61,6 +62,16 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> manejarValidacion(MethodArgumentNotValidException ex) {
         String errores = ex.getBindingResult().getFieldErrors().stream()
                 .map(FieldError::getDefaultMessage)
+                .collect(Collectors.joining(", "));
+        return ResponseEntity.badRequest()
+                .body(ApiResponse.error(400, errores));
+    }
+
+    // Dispara cuando @Validated en query/path params detecta un @Min/@Max/@Pattern fuera de rango.
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> manejarRestriccionParametro(ConstraintViolationException ex) {
+        String errores = ex.getConstraintViolations().stream()
+                .map(v -> v.getPropertyPath() + ": " + v.getMessage())
                 .collect(Collectors.joining(", "));
         return ResponseEntity.badRequest()
                 .body(ApiResponse.error(400, errores));

@@ -32,10 +32,13 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Duration;
@@ -45,6 +48,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/web")
+@Validated
 @Tag(name = "Web - Clientes", description = "Endpoints públicos para la app web de clientes")
 public class ClienteWebController {
 
@@ -145,13 +149,13 @@ public class ClienteWebController {
     //   ultimosPedidosCuenta(uuid, idUsuarioWeb) para devolver el historial combinado.
     @Operation(
             summary = "Historial paginado de pedidos del cliente",
-            description = "Parametros: page (default 0), size (default 10). Orden: fecha de expedicion descendente."
+            description = "Parametros: page (default 0, min 0), size (default 10, min 1, max 100). Orden: fecha de expedicion descendente."
     )
     @GetMapping("/pedidos")
     public ResponseEntity<ApiResponse<Page<PedidoResponseDTO>>> ultimosPedidos(
             HttpServletRequest request,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
         // ClienteSessionFilter: valida el session token y expone el Cliente autenticado
         Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
         return ResponseEntity.ok(ApiResponse.exito(200, "Pedidos obtenidos correctamente",
