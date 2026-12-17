@@ -115,4 +115,25 @@ public class DBConstants {
     /** Indica si una suscripción semanal fue creada por el operador (COCINA) o comprada por el cliente vía web (WEB). */
     public enum OrigenSuscripcion { COCINA, WEB }
 
+    /**
+     * Días de la semana usados en {@code paquete_template.dias_habilitados} y
+     * {@code suscripcion_semanal.dias_habilitados} como CSV (ej. "LUN,MAR,MIE,JUE,VIE").
+     * Se usa el valor ordinal 1..7 para alinear con {@link java.time.DayOfWeek}.
+     */
+    public enum DiaSemana {
+        LUN, MAR, MIE, JUE, VIE, SAB, DOM;
+
+        /** Devuelve el DiaSemana correspondiente a un java.time.DayOfWeek. */
+        public static DiaSemana desde(java.time.DayOfWeek dow) {
+            return switch (dow) {
+                case MONDAY    -> LUN;
+                case TUESDAY   -> MAR;
+                case WEDNESDAY -> MIE;
+                case THURSDAY  -> JUE;
+                case FRIDAY    -> VIE;
+                case SATURDAY  -> SAB;
+                case SUNDAY    -> DOM;
+            };
+        }
+    }
 }

@@ -8,14 +8,21 @@ import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Representa una suscripción semanal de comidas contratada por un cliente.
  *
- * <p>El cliente paga una tarifa fija el lunes y tiene derecho a un número
- * determinado de comidas gratuitas por día (lunes a viernes) durante esa semana.
- * El campo {@code codigoRecuperacion} permite al cliente recuperar su suscripción
- * al cambiar de dispositivo o activarla manualmente.</p>
+ * <p>El cliente paga una tarifa fija y tiene derecho a un número determinado de
+ * comidas gratis por día habilitado durante el período activo. El campo
+ * {@code codigoRecuperacion} permite recuperar la suscripción al cambiar de
+ * dispositivo o activarla manualmente.</p>
+ *
+ * <p><b>Snapshot inmutable (épica Paquete · HU02):</b> al comprarse un paquete
+ * desde el template se copian aquí {@code duracionSemanas}, {@code diasHabilitados},
+ * fechas y las comidas incluidas (ver {@link SuscripcionSemanalComida}). Los
+ * campos legacy (pre-épica) quedan en NULL — HU02 / HU05 son quienes los pueblan.</p>
  *
  * <p>Capa: Entity — persistencia.</p>
  */
@@ -62,4 +69,36 @@ public class SuscripcionSemanal {
     @Enumerated(EnumType.STRING)
     @Column(name = "origen", nullable = false, length = 10)
     private OrigenSuscripcion origen;
+
+    // ── Épica Paquete (nullable hasta HU02/HU05 que las pueblan al comprar) ──
+
+    @Column(name = "id_paquete_template")
+    private Integer idPaqueteTemplate;
+
+    @Column(name = "id_cuenta_cliente_web")
+    private Integer idCuentaClienteWeb;
+
+    @Column(name = "fecha_inicio")
+    private LocalDate fechaInicio;
+
+    @Column(name = "fecha_expiracion")
+    private LocalDate fechaExpiracion;
+
+    @Column(name = "duracion_semanas")
+    private Integer duracionSemanas;
+
+    @Column(name = "dias_habilitados", length = 50)
+    private String diasHabilitados;
+
+    @OneToMany(mappedBy = "suscripcionSemanal",
+               cascade = CascadeType.ALL,
+               orphanRemoval = true,
+               fetch = FetchType.LAZY)
+    @Builder.Default
+    private List<SuscripcionSemanalComida> comidas = new ArrayList<>();
+
+    public void addComida(SuscripcionSemanalComida item) {
+        item.setSuscripcionSemanal(this);
+        this.comidas.add(item);
+    }
 }

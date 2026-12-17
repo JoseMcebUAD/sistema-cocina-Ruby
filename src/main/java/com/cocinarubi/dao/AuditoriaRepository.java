@@ -41,6 +41,7 @@ public interface AuditoriaRepository extends JpaRepository<Auditoria, Integer> {
                   WHEN a.tabla = 'fondo_caja'             THEN 'Fondo de caja'
                   WHEN a.tabla = 'fondo_caja_semilla'     THEN 'Semilla fondo de caja'
                   WHEN a.tabla = 'cuenta_cliente_web'     THEN 'Cuentas de clientes web'
+                  WHEN a.tabla = 'paquete_template'       THEN 'Paquetes (subscripciones)'
                   ELSE 'Desconocido'
                 END,
                 a.creadoEn,

@@ -19,6 +19,14 @@ public class SuscripcionSemanalResponseDTO {
     private boolean activo;
     private OrigenSuscripcion origen;
 
+    // ── Épica Paquete (nullable: NULL para suscripciones legacy pre-épica) ──
+    private Integer idPaqueteTemplate;
+    private Integer idCuentaClienteWeb;
+    private LocalDate fechaInicio;
+    private LocalDate fechaExpiracion;
+    private Integer duracionSemanas;
+    private String diasHabilitados;
+
     public SuscripcionSemanalResponseDTO() {}
 
     public SuscripcionSemanalResponseDTO(int idSuscripcionSemanal, String identificadorCliente,
@@ -67,4 +75,22 @@ public class SuscripcionSemanalResponseDTO {
 
     public OrigenSuscripcion getOrigen() { return origen; }
     public void setOrigen(OrigenSuscripcion origen) { this.origen = origen; }
+
+    public Integer getIdPaqueteTemplate() { return idPaqueteTemplate; }
+    public void setIdPaqueteTemplate(Integer idPaqueteTemplate) { this.idPaqueteTemplate = idPaqueteTemplate; }
+
+    public Integer getIdCuentaClienteWeb() { return idCuentaClienteWeb; }
+    public void setIdCuentaClienteWeb(Integer idCuentaClienteWeb) { this.idCuentaClienteWeb = idCuentaClienteWeb; }
+
+    public LocalDate getFechaInicio() { return fechaInicio; }
+    public void setFechaInicio(LocalDate fechaInicio) { this.fechaInicio = fechaInicio; }
+
+    public LocalDate getFechaExpiracion() { return fechaExpiracion; }
+    public void setFechaExpiracion(LocalDate fechaExpiracion) { this.fechaExpiracion = fechaExpiracion; }
+
+    public Integer getDuracionSemanas() { return duracionSemanas; }
+    public void setDuracionSemanas(Integer duracionSemanas) { this.duracionSemanas = duracionSemanas; }
+
+    public String getDiasHabilitados() { return diasHabilitados; }
+    public void setDiasHabilitados(String diasHabilitados) { this.diasHabilitados = diasHabilitados; }
 }

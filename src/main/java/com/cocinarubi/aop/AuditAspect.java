@@ -185,6 +185,7 @@ public class AuditAspect {
             "getIdSuscripcionSemanal",
             "getIdFondoCaja",
             "getIdCuentaClienteWeb",
+            "getIdPaqueteTemplate",
             "getId"
     };
 
