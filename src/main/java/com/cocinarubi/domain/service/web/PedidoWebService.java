@@ -161,6 +161,7 @@ public class PedidoWebService extends PedidoService {
         // Evita que el cliente cambie el uuidCliente del pedido desde el body
         dto.setUuidCliente(uuidAutenticado);
         sincronizarNombreCliente(dto);
+        verificarMetodoPagoInmutable(id, dto);
         verificarVentanaEdicion(id);
         verificarHorarioModalidad(dto);
         verificarRutaGeneral(dto);
@@ -293,6 +294,24 @@ public class PedidoWebService extends PedidoService {
                 && (dom.getCodigo() == null || dom.getCodigo().isBlank())) {
             throw new BusinessException(
                     "La ruta General solo está disponible para clientes con código especial",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+    }
+
+    /**
+     * Garantiza que el método de pago elegido al confirmar el pedido sea inmutable
+     * desde el canal web. El cliente del link puede editar contenido durante la
+     * ventana de prórroga de 3 min, pero el método de pago queda sellado desde
+     * la creación. Cocina/jefa siguen pudiendo corregirlo vía
+     * {@code PATCH /pedido/{id}/metodo-pago} porque ese endpoint no pasa por aquí.
+     */
+    private void verificarMetodoPagoInmutable(int id, PedidoRequestDTO dto) {
+        if (dto.getMetodoPagoPrincipal() == null) return;
+        Pedido pedido = pedidoRepository.findById(id)
+                .orElseThrow(() -> new BusinessException("Pedido no encontrado", HttpStatus.NOT_FOUND));
+        if (!dto.getMetodoPagoPrincipal().equals(pedido.getMetodoPagoPrincipal())) {
+            throw new BusinessException(
+                    "El método de pago no se puede modificar una vez confirmado el pedido",
                     HttpStatus.UNPROCESSABLE_ENTITY);
         }
     }
