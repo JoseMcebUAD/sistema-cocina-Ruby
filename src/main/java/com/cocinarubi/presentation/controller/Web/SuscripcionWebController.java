@@ -2,11 +2,13 @@ package com.cocinarubi.presentation.controller.Web;
 
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
 import com.cocinarubi.domain.entity.Cliente;
+import com.cocinarubi.domain.service.PaqueteTemplateService;
 import com.cocinarubi.domain.service.SuscripcionSemanalService;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.exception.ErrorCode;
 import com.cocinarubi.presentation.dto.request.SuscripcionSemanalCompraRequestDTO;
 import com.cocinarubi.presentation.dto.response.ApiResponse;
+import com.cocinarubi.presentation.dto.response.PaqueteTemplateResponseDTO;
 import com.cocinarubi.presentation.dto.response.SuscripcionSemanalResponseDTO;
 import com.cocinarubi.presentation.filter.ClienteSessionFilter;
 import io.swagger.v3.oas.annotations.Operation;
@@ -16,6 +18,8 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 /**
  * Endpoints del canal web para compra de subscripciones.
@@ -43,9 +47,22 @@ import org.springframework.web.bind.annotation.*;
 public class SuscripcionWebController {
 
     private final SuscripcionSemanalService suscripcionSemanalService;
+    private final PaqueteTemplateService paqueteTemplateService;
 
-    public SuscripcionWebController(SuscripcionSemanalService suscripcionSemanalService) {
+    public SuscripcionWebController(SuscripcionSemanalService suscripcionSemanalService,
+                                    PaqueteTemplateService paqueteTemplateService) {
         this.suscripcionSemanalService = suscripcionSemanalService;
+        this.paqueteTemplateService = paqueteTemplateService;
+    }
+
+    @GetMapping("/catalogo")
+    @Operation(summary = "Lista paquetes DISPONIBLES para comprar",
+               description = "Reusa PaqueteTemplate.findDisponibles. Requiere session_token "
+                       + "(cualquier visitante del carrito), pero la UI debe ocultar el flujo "
+                       + "para quien no tenga cuenta web (HU25 CA1).")
+    public ResponseEntity<ApiResponse<List<PaqueteTemplateResponseDTO>>> catalogo() {
+        return ResponseEntity.ok(ApiResponse.exito(200, "Paquetes disponibles",
+                paqueteTemplateService.findDisponibles()));
     }
 
     @PostMapping("/comprar")
