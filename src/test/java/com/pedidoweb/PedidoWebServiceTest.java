@@ -46,7 +46,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * Tests unitarios para {@link PedidoWebService} — enfocados en el guard de
- * inmutabilidad de {@code metodoPagoPrincipal} en {@code update()} desde el canal WEB.
+ * inmutabilidad de {@code metodoPagoPrincipal} y {@code metodoPagoSecundario}
+ * en {@code update()} desde el canal WEB.
  * Capa: Service — test con Mockito, sin Spring context ni base de datos.
  */
 @ExtendWith(MockitoExtension.class)
@@ -72,8 +73,15 @@ public class PedidoWebServiceTest {
     private static final String UUID_CLIENTE = "uuid-cliente-test";
     private static final int ID_PEDIDO = 42;
 
+    // Mensaje emitido por verificarHorarioModalidad cuando el repo no encuentra
+    // horario para el día — lo usamos como marcador positivo del paso al que
+    // debería llegar el flujo cuando el guard de metodoPago NO dispara.
+    private static final String MSG_HORARIO_NO_HAY_SERVICIO = "No hay servicio de";
+    private static final String MSG_GUARD_METODO_PAGO = "El método de pago no se puede modificar";
+
     @BeforeEach
     void setUp() {
+        // OfertaMapper se inyecta al PedidoMapper (dependencia indirecta), no al service directamente.
         PedidoMapper pedidoMapper = spy(new PedidoMapper(comboService, clienteRepository, ofertaMapper));
         pedidoWebService = new PedidoWebService(
                 pedidoRepository, pedidoValidation, pedidoConfirmation, pedidoMapper,
@@ -90,9 +98,10 @@ public class PedidoWebServiceTest {
                 .thenReturn(clienteAutenticado);
     }
 
-    private PedidoRequestDTO crearDtoWebPickUp(MetodoPago metodoPago) {
+    private PedidoRequestDTO crearDtoWebPickUp(MetodoPago principal, MetodoPago secundario) {
         PedidoRequestDTO dto = new PedidoRequestDTO();
-        dto.setMetodoPagoPrincipal(metodoPago);
+        dto.setMetodoPagoPrincipal(principal);
+        dto.setMetodoPagoSecundario(secundario);
         dto.setTipoPedido(TipoPedido.PICK_UP);
         dto.setPedidoCreadoDesde(PedidoCreadoDesde.WEB);
         dto.setUuidCliente(UUID_CLIENTE);
@@ -105,91 +114,106 @@ public class PedidoWebServiceTest {
         return dto;
     }
 
-    private Pedido pedidoEnBD(MetodoPago metodoPago, LocalDateTime confirmadoCocinaEn) {
+    private Pedido pedidoEnBD(MetodoPago principal, MetodoPago secundario, LocalDateTime confirmadoCocinaEn) {
         return Pedido.builder()
                 .idPedido(ID_PEDIDO)
                 .uuidCliente(UUID_CLIENTE)
-                .metodoPagoPrincipal(metodoPago)
+                .metodoPagoPrincipal(principal)
+                .metodoPagoSecundario(secundario)
                 .tipoPedido(TipoPedido.PICK_UP)
                 .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
                 .confirmadoCocinaEn(confirmadoCocinaEn)
                 .build();
     }
 
-    // ── Tests del guard de inmutabilidad de metodoPago ────────────────────────
+    // ── Tests del guard de inmutabilidad ──────────────────────────────────────
 
     @Test
-    @DisplayName("update - mismo metodoPago (TRANSFERENCIA = TRANSFERENCIA) no dispara el guard")
-    public void update_mismoMetodoPago_guardNoDispara() {
-        // Pedido existente con TRANSFERENCIA en ventana de prórroga abierta
+    @DisplayName("update - mismo metodoPago (principal y secundario) deja pasar el guard y alcanza verificarHorarioModalidad")
+    public void update_mismoMetodoPago_alcanzaValidacionDeHorario() {
         when(pedidoRepository.findById(ID_PEDIDO))
-                .thenReturn(Optional.of(pedidoEnBD(MetodoPago.TRANSFERENCIA, null)));
+                .thenReturn(Optional.of(pedidoEnBD(MetodoPago.EFECTIVO, null, null)));
 
-        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.TRANSFERENCIA);
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
         dto.setComentario("cambio de contenido permitido en la ventana");
 
-        // horarioRepo sin stub → verificarHorarioModalidad tira otra BusinessException,
-        // pero la señal que nos importa es que el guard de metodoPago NO haya disparado.
+        // Sin stub de horarioRepo, verificarHorarioModalidad falla con "No hay servicio de ...".
+        // Ese mensaje es la señal positiva de que el guard de metodoPago NO disparó y el flujo
+        // avanzó hasta el siguiente validador esperado.
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> pedidoWebService.update(ID_PEDIDO, dto));
-        assertFalse(ex.getMessage().contains("El método de pago no se puede modificar"),
-                "Con el mismo metodoPago el guard no debe disparar; mensaje real: " + ex.getMessage());
-        System.out.println("[OK] update con mismo metodoPago no disparó guard de inmutabilidad");
+        assertTrue(ex.getMessage().contains(MSG_HORARIO_NO_HAY_SERVICIO),
+                "El flujo debería haber llegado a verificarHorarioModalidad; mensaje real: " + ex.getMessage());
+        assertFalse(ex.getMessage().contains(MSG_GUARD_METODO_PAGO),
+                "Con mismo metodoPago el guard no debe disparar; mensaje real: " + ex.getMessage());
     }
 
     @Test
-    @DisplayName("update - metodoPago distinto dentro de la ventana lanza 422 del guard")
-    public void update_metodoPagoDistinto_dentroDeVentana_lanza422() {
-        // Pedido TRANSFERENCIA, confirmadoCocinaEn = null → ventana abierta
+    @DisplayName("update - metodoPagoPrincipal distinto dentro de ventana lanza 422 del guard")
+    public void update_metodoPagoPrincipalDistinto_dentroDeVentana_lanza422() {
         when(pedidoRepository.findById(ID_PEDIDO))
-                .thenReturn(Optional.of(pedidoEnBD(MetodoPago.TRANSFERENCIA, null)));
+                .thenReturn(Optional.of(pedidoEnBD(MetodoPago.TARJETA, null, null)));
 
-        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.EFECTIVO);
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> pedidoWebService.update(ID_PEDIDO, dto));
         assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
-        assertTrue(ex.getMessage().contains("El método de pago no se puede modificar"),
+        assertTrue(ex.getMessage().contains(MSG_GUARD_METODO_PAGO),
                 "Mensaje inesperado: " + ex.getMessage());
-        System.out.println("[OK] update con metodoPago distinto dentro de ventana lanzó 422 del guard");
     }
 
     @Test
-    @DisplayName("update - metodoPago null en DTO omite el guard (early-return)")
-    public void update_metodoPagoNullEnDto_guardNoDispara() {
+    @DisplayName("update - metodoPagoPrincipal null en DTO contra valor persistido lanza 422 (puerta trasera cerrada)")
+    public void update_metodoPagoPrincipalNullEnDto_lanza422() {
+        // Puerta trasera que cerramos: super.update() sobreescribe con el valor del DTO
+        // sin discriminar, así que un null en el DTO borraría el metodoPago persistido.
         when(pedidoRepository.findById(ID_PEDIDO))
-                .thenReturn(Optional.of(pedidoEnBD(MetodoPago.TRANSFERENCIA, null)));
+                .thenReturn(Optional.of(pedidoEnBD(MetodoPago.TARJETA, null, null)));
 
-        PedidoRequestDTO dto = crearDtoWebPickUp(null);
+        PedidoRequestDTO dto = crearDtoWebPickUp(null, null);
 
-        // Igual que en el test "mismo metodoPago": el guard no debe disparar aunque la cadena
-        // falle después por horario u otra validación.
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> pedidoWebService.update(ID_PEDIDO, dto));
-        assertFalse(ex.getMessage().contains("El método de pago no se puede modificar"),
-                "Con metodoPago null el guard debe hacer early-return; mensaje real: " + ex.getMessage());
-        System.out.println("[OK] update con metodoPago null en DTO omitió el guard");
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+        assertTrue(ex.getMessage().contains(MSG_GUARD_METODO_PAGO),
+                "Mensaje inesperado: " + ex.getMessage());
     }
 
     @Test
-    @DisplayName("update - metodoPago distinto fuera de ventana lanza 422 del guard (no de ventana cerrada)")
-    public void update_metodoPagoDistinto_fueraDeVentana_lanza422DeMetodoPago() {
-        // Pedido TRANSFERENCIA con confirmadoCocinaEn != null → ventana cerrada
+    @DisplayName("update - metodoPagoSecundario distinto lanza 422 del guard")
+    public void update_metodoPagoSecundarioDistinto_lanza422() {
+        // Pedido persistido con doble pago (TARJETA principal + EFECTIVO secundario).
         when(pedidoRepository.findById(ID_PEDIDO))
-                .thenReturn(Optional.of(pedidoEnBD(MetodoPago.TRANSFERENCIA, LocalDateTime.now().minusMinutes(5))));
+                .thenReturn(Optional.of(pedidoEnBD(MetodoPago.TARJETA, MetodoPago.EFECTIVO, null)));
 
-        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.EFECTIVO);
+        // DTO mantiene el principal pero cambia el secundario a null — el guard debe disparar igual.
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.TARJETA, null);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.update(ID_PEDIDO, dto));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+        assertTrue(ex.getMessage().contains(MSG_GUARD_METODO_PAGO),
+                "Mensaje inesperado: " + ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("update - metodoPago distinto fuera de ventana reporta el guard antes que verificarVentanaEdicion")
+    public void update_metodoPagoDistinto_fueraDeVentana_lanza422DeMetodoPago() {
+        when(pedidoRepository.findById(ID_PEDIDO))
+                .thenReturn(Optional.of(pedidoEnBD(MetodoPago.TARJETA, null, LocalDateTime.now().minusMinutes(5))));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> pedidoWebService.update(ID_PEDIDO, dto));
         assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
         // El guard corre ANTES de verificarVentanaEdicion, por lo que debe salir
-        // el mensaje de metodo de pago y NO el de ventana cerrada.
-        assertTrue(ex.getMessage().contains("El método de pago no se puede modificar"),
+        // el mensaje de método de pago y NO el de ventana cerrada.
+        assertTrue(ex.getMessage().contains(MSG_GUARD_METODO_PAGO),
                 "Debe salir el mensaje del guard; mensaje real: " + ex.getMessage());
         assertFalse(ex.getMessage().contains("ventana"),
                 "No debe haberse alcanzado verificarVentanaEdicion; mensaje real: " + ex.getMessage());
-        System.out.println("[OK] update fuera de ventana con metodoPago distinto reporta el guard antes que la ventana");
     }
 
 }
