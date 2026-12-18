@@ -1,19 +1,25 @@
 package com.cocinarubi.presentation.controller.Web;
 
+import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.TipoPedido;
+import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.domain.entity.Cliente;
+import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.interfaces.IMenuWebService;
 import com.cocinarubi.domain.interfaces.web.IClienteWebService;
 import com.cocinarubi.domain.interfaces.web.LoginWebResult;
 import com.cocinarubi.domain.interfaces.web.SesionWebResult;
 import com.cocinarubi.domain.service.CodigoClienteService;
+import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.OfertaPreviewService;
 import com.cocinarubi.domain.service.web.PedidoWebService;
 import com.cocinarubi.exception.BusinessException;
+import com.cocinarubi.presentation.dto.request.MercadoPagoPreferenceRequestDTO;
 import com.cocinarubi.presentation.dto.request.OfertaPreviewRequestDTO;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
 import com.cocinarubi.presentation.dto.response.ApiResponse;
 import com.cocinarubi.presentation.dto.response.CodigoClienteResponseDTO;
+import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO;
 import com.cocinarubi.presentation.dto.response.OfertaMenuDTO;
 import com.cocinarubi.presentation.dto.response.OfertaPreviewResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
@@ -57,17 +63,23 @@ public class ClienteWebController {
     private final CodigoClienteService codigoClienteService;
     private final OfertaPreviewService ofertaPreviewService;
     private final IMenuWebService menuWebService;
+    private final MercadoPagoService mercadoPagoService;
+    private final PedidoRepository pedidoRepository;
 
     public ClienteWebController(IClienteWebService clienteWebService,
                                 PedidoWebService pedidoWebService,
                                 CodigoClienteService codigoClienteService,
                                 OfertaPreviewService ofertaPreviewService,
-                                IMenuWebService menuWebService) {
+                                IMenuWebService menuWebService,
+                                MercadoPagoService mercadoPagoService,
+                                PedidoRepository pedidoRepository) {
         this.clienteWebService = clienteWebService;
         this.pedidoWebService = pedidoWebService;
         this.codigoClienteService = codigoClienteService;
         this.ofertaPreviewService = ofertaPreviewService;
         this.menuWebService = menuWebService;
+        this.mercadoPagoService = mercadoPagoService;
+        this.pedidoRepository = pedidoRepository;
     }
 
     // Inicia o recupera la sesión del cliente; prioriza la cookie existente sobre el UUID del body y la genera si no hay ninguno
@@ -186,6 +198,41 @@ public class ClienteWebController {
             @Valid @RequestBody PedidoRequestDTO dto) {
         return ResponseEntity.ok(ApiResponse.exito(200, "Pedido actualizado correctamente",
                 pedidoWebService.update(id, dto)));
+    }
+
+    // Crea una preference de MercadoPago para un pedido del cliente autenticado.
+    // El monto se calcula server-side desde pedido.precioFinalOrden; el front
+    // no envia monto. Errores: 403 (pedido ajeno), 404 (no existe), 409 (ya pagado),
+    // 422 (metodo de pago distinto a MERCADO_PAGO).
+    @PostMapping("/pagos/mercadopago/preference")
+    public ResponseEntity<ApiResponse<MercadoPagoPreferenceResponseDTO>> crearPreferenceMP(
+            @Valid @RequestBody MercadoPagoPreferenceRequestDTO dto,
+            HttpServletRequest request) {
+
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        if (autenticado == null) {
+            throw new BusinessException("Sesion web requerida", HttpStatus.UNAUTHORIZED);
+        }
+
+        Pedido pedido = pedidoRepository.findById(dto.getPedidoId())
+                .orElseThrow(() -> new BusinessException("Pedido no encontrado", HttpStatus.NOT_FOUND));
+
+        if (!autenticado.getUuidCliente().equals(pedido.getUuidCliente())) {
+            throw new BusinessException(
+                    "No tienes permiso para iniciar el pago de este pedido", HttpStatus.FORBIDDEN);
+        }
+        if (pedido.isPagado()) {
+            throw new BusinessException("Este pedido ya fue pagado", HttpStatus.CONFLICT);
+        }
+        if (pedido.getMetodoPagoPrincipal() != MetodoPago.MERCADO_PAGO) {
+            throw new BusinessException(
+                    "El pedido no esta configurado para pagarse con MercadoPago",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+
+        MercadoPagoPreferenceResponseDTO preference = mercadoPagoService.crearPreferencePedido(pedido);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.exito(201, "Preference creada", preference));
     }
 
     // Retorna las ofertas activas disponibles para el tipo de pedido indicado
