@@ -17,6 +17,7 @@ import com.cocinarubi.domain.entity.HorarioAtencion;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.entity.Ruta;
 import com.cocinarubi.domain.mapper.PedidoMapper;
+import com.cocinarubi.domain.service.AltaDemandaService;
 import com.cocinarubi.domain.service.CatalogoPedidoService;
 import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
@@ -25,6 +26,7 @@ import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
+import com.cocinarubi.exception.ErrorCode;
 import com.cocinarubi.presentation.dto.request.PedidoDomicilioDTO;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
 import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO;
@@ -85,6 +87,7 @@ public class PedidoWebService extends PedidoService {
     private final CodigoClienteRepository codigoClienteRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final MercadoPagoService mercadoPagoService;
+    private final AltaDemandaService altaDemandaService;
 
     public PedidoWebService(PedidoRepository pedidoRepository,
                             PedidoValidationImp pedidoValidation,
@@ -99,7 +102,8 @@ public class PedidoWebService extends PedidoService {
                             RutaService rutaService,
                             HttpServletRequest httpRequest,
                             CodigoClienteRepository codigoClienteRepository,
-                            MercadoPagoService mercadoPagoService) {
+                            MercadoPagoService mercadoPagoService,
+                            AltaDemandaService altaDemandaService) {
         super(pedidoRepository, pedidoValidation, pedidoConfirmation, pedidoMapper,
                 catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta);
         this.pedidoRepository = pedidoRepository;
@@ -110,6 +114,7 @@ public class PedidoWebService extends PedidoService {
         this.codigoClienteRepository = codigoClienteRepository;
         this.eventPublisher = eventPublisher;
         this.mercadoPagoService = mercadoPagoService;
+        this.altaDemandaService = altaDemandaService;
     }
 
     /**
@@ -148,6 +153,13 @@ public class PedidoWebService extends PedidoService {
     @Override
     @Transactional
     public PedidoResponseDTO save(PedidoRequestDTO dto) {
+        // CA4/CA6: bloquear pedido web si la cocina está en modo alta demanda
+        if (altaDemandaService.getEstado()) {
+            throw new BusinessException(
+                    "No es posible confirmar pedidos en este momento: la cocina está en modo alta demanda",
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    ErrorCode.ALTA_DEMANDA);
+        }
         String uuidAutenticado = verificarTokenWeb(dto);
         // Evita que el cliente cree pedidos a nombre de otro cliente enviando uuidCliente en el body
         dto.setUuidCliente(uuidAutenticado);

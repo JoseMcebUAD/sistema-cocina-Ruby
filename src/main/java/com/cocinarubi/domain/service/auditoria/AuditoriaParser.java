@@ -68,6 +68,7 @@ public class AuditoriaParser {
             case "fondo_caja_semilla"     -> describirFondoCajaSemilla(accion, despues, id);
             case "cuenta_cliente_web"     -> describirCuentaClienteWeb(accion, despues, antes, id);
             case "paquete_template"       -> describirPaqueteTemplate(accion, despues, antes, id);
+            case "alta_demanda"           -> describirAltaDemanda(accion, despues);
             default                       -> accion + " en " + tabla + (id != null ? " #" + id : "");
         };
     }
@@ -86,6 +87,16 @@ public class AuditoriaParser {
                 yield "Se actualizó el paquete-subscripción '" + nombre + "'";
             }
             case DELETE -> "Se eliminó el paquete-subscripción #" + id;
+        };
+    }
+
+    private String describirAltaDemanda(TipoOperacion accion, JsonNode despues) {
+        return switch (accion) {
+            case PUT -> {
+                String estado = "true".equalsIgnoreCase(textOrElse(despues, "activo", "false")) ? "ON" : "OFF";
+                yield "Se cambió el modo alta demanda a " + estado;
+            }
+            default -> "Cambio en modo alta demanda";
         };
     }
 

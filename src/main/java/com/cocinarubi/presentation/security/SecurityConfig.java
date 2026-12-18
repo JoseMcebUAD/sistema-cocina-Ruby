@@ -169,8 +169,8 @@ public class SecurityConfig {
 
                     .requestMatchers("/actuator/**").authenticated()
 
-                    // ── GET de archivos y horarios: público (cliente web) ──────
-                    .requestMatchers(HttpMethod.GET, "/files/**", "/horario-atencion/**").permitAll()
+                    // ── GET de archivos, horarios y estado alta demanda: público (cliente web) ──────
+                    .requestMatchers(HttpMethod.GET, "/files/**", "/horario-atencion/**", "/alta-demanda").permitAll()
 
                     // ── Solo JEFA_COCINA ──────────────────────────────────
                     .requestMatchers(
@@ -183,6 +183,7 @@ public class SecurityConfig {
 
                     // ── Ambos roles ───────────────────────────────────────
                     .requestMatchers(
+                            "/alta-demanda/**",
                             "/anuncio/**",
                             "/basico/**",
                             "/auditoria/**",
