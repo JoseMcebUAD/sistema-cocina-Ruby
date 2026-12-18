@@ -24,9 +24,15 @@ public class AltaDemandaService {
         this.altaDemandaRepository = altaDemandaRepository;
     }
 
-    /** Devuelve true si el modo alta demanda está activo. */
+    /**
+     * Devuelve true si el modo alta demanda está activo.
+     * Devuelve false si el singleton no está inicializado (fail-open): una falla de
+     * infraestructura de este feature no debe bloquear la recepción de pedidos.
+     */
     public boolean getEstado() {
-        return obtenerSingleton().isActivo();
+        return altaDemandaRepository.findById(SINGLETON_ID)
+                .map(AltaDemanda::isActivo)
+                .orElse(false);
     }
 
     /**

@@ -15,6 +15,7 @@ import com.cocinarubi.domain.entity.HorarioAtencion;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.mapper.OfertaMapper;
 import com.cocinarubi.domain.mapper.PedidoMapper;
+import com.cocinarubi.domain.service.AltaDemandaService;
 import com.cocinarubi.domain.service.CatalogoPedidoService;
 import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.domain.service.MercadoPagoService;
@@ -22,6 +23,7 @@ import com.cocinarubi.domain.service.PedidoOfertaService;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.domain.service.web.PedidoWebService;
 import com.cocinarubi.exception.BusinessException;
+import com.cocinarubi.exception.ErrorCode;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
 import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
@@ -46,6 +48,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -81,6 +84,7 @@ public class PedidoWebServiceTest {
     @Mock private OfertaMapper ofertaMapper;
     @Mock private MercadoPagoTransaccionRepository transaccionRepository;
     @Mock private MercadoPagoService mercadoPagoService;
+    @Mock private AltaDemandaService altaDemandaService;
 
     private PedidoWebService pedidoWebService;
 
@@ -101,7 +105,7 @@ public class PedidoWebServiceTest {
                 pedidoRepository, pedidoValidation, pedidoConfirmation, pedidoMapper,
                 catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta,
                 clienteRepository, horarioRepo, rutaService, httpRequest, codigoClienteRepository,
-                mercadoPagoService);
+                mercadoPagoService, altaDemandaService);
 
         // Autenticación WEB: el filtro ya dejó el Cliente en el request attribute
         Cliente clienteAutenticado = Cliente.builder()
@@ -302,6 +306,37 @@ public class PedidoWebServiceTest {
                 "nuevoInitPointMP debe estar presente en la respuesta");
         assertEquals(prefDto.getInitPoint(), resultado.getNuevoInitPointMP());
         verify(mercadoPagoService).crearPreferencePedido(any());
+    }
+
+    // ── Tests de alta demanda ─────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("save - alta demanda activa lanza 503 con errorCode ALTA_DEMANDA")
+    public void save_cuandoAltaDemandaActiva_lanza503ConErrorCodeAltaDemanda() {
+        when(altaDemandaService.getEstado()).thenReturn(true);
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.save(dto));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getHttpStatus());
+        assertEquals(ErrorCode.ALTA_DEMANDA, ex.getTipoErrorCode());
+    }
+
+    @Test
+    @DisplayName("save - alta demanda inactiva no bloquea por ese motivo (avanza hasta verificarHorarioModalidad)")
+    public void save_cuandoAltaDemandaInactiva_noLanzaPorAltaDemanda() {
+        when(altaDemandaService.getEstado()).thenReturn(false);
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
+
+        // Sin stub de horarioRepo, el flujo alcanza verificarHorarioModalidad y lanza
+        // "No hay servicio de ...": eso confirma que el guard de alta demanda NO disparó.
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.save(dto));
+        assertTrue(ex.getMessage().contains(MSG_HORARIO_NO_HAY_SERVICIO),
+                "Debe alcanzar verificarHorarioModalidad; mensaje real: " + ex.getMessage());
+        assertNotEquals(ErrorCode.ALTA_DEMANDA, ex.getTipoErrorCode());
     }
 
 }

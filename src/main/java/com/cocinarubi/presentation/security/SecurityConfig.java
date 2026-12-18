@@ -183,6 +183,7 @@ public class SecurityConfig {
 
                     // ── Ambos roles ───────────────────────────────────────
                     .requestMatchers(
+                            "/alta-demanda",
                             "/alta-demanda/**",
                             "/anuncio/**",
                             "/basico/**",
