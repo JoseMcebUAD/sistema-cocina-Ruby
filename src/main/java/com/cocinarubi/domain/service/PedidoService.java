@@ -1,6 +1,7 @@
 package com.cocinarubi.domain.service;
 
 import com.cocinarubi.Constants;
+import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.PedidoCreadoDesde;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.dao.TarifaEspecialRepository;
@@ -182,6 +183,12 @@ public class PedidoService {
     @Transactional
     public void marcarPagado(int id) {
         Pedido pedido = findEntityById(id);
+        if (pedido.getMetodoPagoPrincipal() == MetodoPago.MERCADO_PAGO) {
+            throw new BusinessException(
+                "Este pedido se paga automáticamente al acreditarse en MercadoPago",
+                HttpStatus.UNPROCESSABLE_ENTITY
+            );
+        }
         pedido.setPagado(true);
         pedidoRepository.save(pedido);
     }
