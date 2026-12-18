@@ -28,6 +28,13 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         "MOSTRADOR", "COMEDOR"
     );
 
+    private static final Map<String, String> ETIQUETA_METODO_PAGO = Map.of(
+        "EFECTIVO", "Efectivo",
+        "TARJETA", "Tarjeta",
+        "TRANSFERENCIA", "Transferencia",
+        "MERCADO_PAGO", "MercadoPago"
+    );
+
     private final FormatearReciboPedidoService formatter = new FormatearReciboPedidoService();
     int anchoEfectivo = Constants.ANCHO_TICKET / 2;
 
@@ -53,7 +60,8 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         if (data.getMetodoPagoSecundario() != null) {
             printDobleMetodoPago(escpos, data);
         } else if (data.getMetodoPagoPrincipal() != null) {
-            escpos.writeLF("Método de pago: " + data.getMetodoPagoPrincipal().name());
+            escpos.writeLF("Método de pago: " + ETIQUETA_METODO_PAGO.getOrDefault(
+                data.getMetodoPagoPrincipal().name(), data.getMetodoPagoPrincipal().name()));
         } else {
             escpos.writeLF("Método de pago: Sin definir");
         }
@@ -212,9 +220,11 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
     private void printDobleMetodoPago(EscPos escpos, PedidoTicketData data) throws IOException {
         BigDecimal pagoSecundario = data.getPrecioFinalOrden()
                 .subtract(data.getPagoClientePrincipal() != null ? data.getPagoClientePrincipal() : BigDecimal.ZERO);
-        escpos.write("Pago en " + data.getMetodoPagoPrincipal().name() + ": ")
+        escpos.write("Pago en " + ETIQUETA_METODO_PAGO.getOrDefault(
+                data.getMetodoPagoPrincipal().name(), data.getMetodoPagoPrincipal().name()) + ": ")
               .writeLF(subtitleStyle, FORMATO_PRECIO.format(data.getPagoClientePrincipal()));
-        escpos.write("Pago en " + data.getMetodoPagoSecundario().name() + ": ")
+        escpos.write("Pago en " + ETIQUETA_METODO_PAGO.getOrDefault(
+                data.getMetodoPagoSecundario().name(), data.getMetodoPagoSecundario().name()) + ": ")
               .writeLF(subtitleStyle, FORMATO_PRECIO.format(pagoSecundario));
     }
 
