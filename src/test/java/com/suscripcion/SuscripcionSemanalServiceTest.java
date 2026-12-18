@@ -2,8 +2,10 @@ package com.suscripcion;
 
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
+import com.cocinarubi.dao.ClienteCuentaWebRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
 import com.cocinarubi.domain.entity.SuscripcionSemanal;
+import com.cocinarubi.domain.service.PaqueteTemplateService;
 import com.cocinarubi.domain.service.SuscripcionSemanalService;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.request.SuscripcionSemanalRequestDTO;
@@ -28,6 +30,15 @@ public class SuscripcionSemanalServiceTest {
 
     @Mock
     private SuscripcionSemanalRepository suscripcionSemanalRepository;
+
+    // Dependencia nueva del service (HU02); estos tests legacy no la usan,
+    // pero debe existir como mock para que @InjectMocks resuelva el constructor.
+    @Mock
+    private PaqueteTemplateService paqueteTemplateService;
+
+    // Dependencia nueva del service (HU05) para validar cliente registrado.
+    @Mock
+    private ClienteCuentaWebRepository clienteCuentaWebRepository;
 
     @InjectMocks
     private SuscripcionSemanalService suscripcionSemanalService;

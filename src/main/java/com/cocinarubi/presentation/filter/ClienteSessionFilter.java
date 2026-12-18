@@ -38,7 +38,8 @@ public class ClienteSessionFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         return !path.startsWith("/menu-web")
                 && !path.startsWith("/web/pedidos")
-                && !path.startsWith("/web/pagos");
+                && !path.startsWith("/web/pagos")
+                && !path.startsWith("/web/suscripciones");
     }
 
     @Override

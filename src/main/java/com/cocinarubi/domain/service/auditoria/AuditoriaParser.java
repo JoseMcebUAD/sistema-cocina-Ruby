@@ -67,7 +67,25 @@ public class AuditoriaParser {
             case "fondo_caja"             -> describirFondoCaja(accion, despues, id);
             case "fondo_caja_semilla"     -> describirFondoCajaSemilla(accion, despues, id);
             case "cuenta_cliente_web"     -> describirCuentaClienteWeb(accion, despues, antes, id);
+            case "paquete_template"       -> describirPaqueteTemplate(accion, despues, antes, id);
             default                       -> accion + " en " + tabla + (id != null ? " #" + id : "");
+        };
+    }
+
+    private String describirPaqueteTemplate(TipoOperacion accion, JsonNode despues, JsonNode antes, Integer id) {
+        return switch (accion) {
+            case POST -> {
+                String nombre = textOrElse(despues, "nombre", "sin nombre");
+                yield "Se creó el paquete-subscripción '" + nombre + "'";
+            }
+            case PUT -> {
+                String nombreDespues = textOrElse(despues, "nombre", null);
+                String nombreAntes   = textOrElse(antes,   "nombre", null);
+                String nombre = nombreDespues != null ? nombreDespues
+                              : (nombreAntes  != null ? nombreAntes : "#" + id);
+                yield "Se actualizó el paquete-subscripción '" + nombre + "'";
+            }
+            case DELETE -> "Se eliminó el paquete-subscripción #" + id;
         };
     }
 

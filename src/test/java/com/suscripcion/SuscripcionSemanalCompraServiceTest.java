@@ -1,0 +1,391 @@
+package com.suscripcion;
+
+import com.cocinarubi.DBConstants.Estatus;
+import com.cocinarubi.DBConstants.MetodoPago;
+import com.cocinarubi.DBConstants.OrigenSuscripcion;
+import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.dao.ClienteCuentaWebRepository;
+import com.cocinarubi.dao.SuscripcionSemanalRepository;
+import com.cocinarubi.domain.entity.PaqueteTemplate;
+import com.cocinarubi.domain.entity.PaqueteTemplateComida;
+import com.cocinarubi.domain.entity.SuscripcionSemanal;
+import com.cocinarubi.domain.service.PaqueteTemplateService;
+import com.cocinarubi.domain.service.SuscripcionSemanalService;
+import com.cocinarubi.exception.BusinessException;
+import com.cocinarubi.exception.ErrorCode;
+import com.cocinarubi.presentation.dto.request.SuscripcionSemanalCompraRequestDTO;
+import com.cocinarubi.presentation.dto.response.SuscripcionSemanalResponseDTO;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+/**
+ * Tests de HU02 (snapshot inmutable al comprar). No cubre findAll/findById
+ * existentes — esos viven en {@link SuscripcionSemanalServiceTest}.
+ */
+@ExtendWith(MockitoExtension.class)
+public class SuscripcionSemanalCompraServiceTest {
+
+    @Mock private SuscripcionSemanalRepository suscripcionSemanalRepository;
+    @Mock private PaqueteTemplateService paqueteTemplateService;
+    @Mock private ClienteCuentaWebRepository clienteCuentaWebRepository;
+
+    @InjectMocks
+    private SuscripcionSemanalService suscripcionSemanalService;
+
+    private PaqueteTemplate template;
+
+    @BeforeEach
+    public void setUp() {
+        // HU05: en los tests HU02 el cliente existe por defecto; lenient para que
+        // los tests HU05 que no llegan a invocarlo no falle por UnnecessaryStubbing.
+        lenient().when(clienteCuentaWebRepository.existsById(99)).thenReturn(true);
+
+        template = PaqueteTemplate.builder()
+                .idPaqueteTemplate(10)
+                .nombre("Paquete familiar L-V")
+                .descripcion("5 comidas L-V")
+                .precio(new BigDecimal("500.00"))
+                .duracionSemanas(1)
+                .diasHabilitados("LUN,MAR,MIE,JUE,VIE")
+                .comidasPorDia(1)
+                .fechaInicioOpcional(java.time.LocalDate.of(2026, 1, 5)) // lunes
+                .estatus(Estatus.DISPONIBLE)
+                .comidas(new ArrayList<>())
+                .build();
+        template.addComida(PaqueteTemplateComida.builder()
+                .tipoProducto(TipoLineaCombo.COMIDA)
+                .idProducto(1)
+                .cantidad(1)
+                .build());
+    }
+
+    private SuscripcionSemanalCompraRequestDTO dtoCompra() {
+        SuscripcionSemanalCompraRequestDTO dto = new SuscripcionSemanalCompraRequestDTO();
+        dto.setIdPaqueteTemplate(10);
+        dto.setIdCuentaClienteWeb(99);
+        dto.setMetodoPago(MetodoPago.TRANSFERENCIA);
+        dto.setOrigen(OrigenSuscripcion.WEB);
+        return dto;
+    }
+
+
+    // ── CA1: snapshot al comprar ──────────────────────────────────────────────
+
+    @Test
+    @DisplayName("comprarPaquete - CA1: snapshot copia precio, duración, días, comidasPorDia y comidas")
+    public void comprarPaquete_snapshotCompleto() {
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
+                Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa")));
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> {
+            SuscripcionSemanal s = inv.getArgument(0);
+            s.setIdSuscripcionSemanal(42);
+            s.getComidas().forEach(c -> c.setIdSuscripcionSemanalComida(100));
+            return s;
+        });
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertEquals(42, resp.getIdSuscripcionSemanal());
+        assertEquals(10, resp.getIdPaqueteTemplate());
+        assertEquals(99, resp.getIdCuentaClienteWeb());
+        assertEquals(new BigDecimal("500.00"), resp.getPrecioSuscripcion());
+        assertEquals(1, resp.getDuracionSemanas());
+        assertEquals("LUN,MAR,MIE,JUE,VIE", resp.getDiasHabilitados());
+        assertEquals(1, resp.getComidasPorDia());
+        assertEquals(1, resp.getComidas().size());
+        assertEquals("Milanesa", resp.getComidas().get(0).getNombreAlMomento());
+        assertTrue(resp.isActivo());
+        assertEquals(OrigenSuscripcion.WEB, resp.getOrigen());
+        System.out.println("[OK] snapshot completo persistido para id=" + resp.getIdSuscripcionSemanal());
+    }
+
+    @Test
+    @DisplayName("comprarPaquete - CA1: fechaInicio = primer día habilitado ≥ fechaBase, fechaExpiracion = último día del período")
+    public void comprarPaquete_calculoFechas_unaSemana() {
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        // Template con fechaInicioOpcional = 2026-01-05 (lunes) + días L-V + duración 1 → viernes 2026-01-09
+        assertEquals(java.time.LocalDate.of(2026, 1, 5), resp.getFechaInicio());
+        assertEquals(java.time.LocalDate.of(2026, 1, 9), resp.getFechaExpiracion());
+        System.out.println("[OK] fechas calculadas: inicio=" + resp.getFechaInicio() + ", expira=" + resp.getFechaExpiracion());
+    }
+
+    @Test
+    @DisplayName("comprarPaquete - CA1: fechaExpiracion para duración = 2 semanas, días L-V (10 días)")
+    public void comprarPaquete_calculoFechas_dosSemanas() {
+        template.setDuracionSemanas(2);
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        // Lunes 2026-01-05 + 2 semanas L-V (10 días habilitados) → viernes 2026-01-16
+        assertEquals(java.time.LocalDate.of(2026, 1, 5), resp.getFechaInicio());
+        assertEquals(java.time.LocalDate.of(2026, 1, 16), resp.getFechaExpiracion());
+        System.out.println("[OK] multisemana: " + resp.getFechaInicio() + " → " + resp.getFechaExpiracion());
+    }
+
+    @Test
+    @DisplayName("comprarPaquete - CA1: si fechaBase cae en día no habilitado, desplaza al siguiente")
+    public void comprarPaquete_fechaBaseSabado_desplazaALunes() {
+        template.setFechaInicioOpcional(java.time.LocalDate.of(2026, 1, 10)); // sábado
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        // Sábado 2026-01-10 con L-V habilitados → inicio salta a lunes 2026-01-12
+        assertEquals(java.time.LocalDate.of(2026, 1, 12), resp.getFechaInicio());
+        assertEquals(java.time.LocalDate.of(2026, 1, 16), resp.getFechaExpiracion());
+        System.out.println("[OK] sábado desplazó a lunes: " + resp.getFechaInicio());
+    }
+
+    // ── CA2: edición del template no afecta compras existentes ────────────────
+
+    @Test
+    @DisplayName("comprarPaquete - CA2: mutación del template post-compra NO afecta la entidad persistida")
+    public void comprarPaquete_mutacionTemplate_noAfectaCompra() {
+        ArgumentCaptor<SuscripcionSemanal> captor = ArgumentCaptor.forClass(SuscripcionSemanal.class);
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
+                Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa original")));
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        suscripcionSemanalService.comprarPaquete(dtoCompra());
+        verify(suscripcionSemanalRepository).save(captor.capture());
+        SuscripcionSemanal persistida = captor.getValue();
+
+        // Snapshot inicial
+        assertEquals(new BigDecimal("500.00"), persistida.getPrecioSuscripcion());
+        assertEquals("LUN,MAR,MIE,JUE,VIE", persistida.getDiasHabilitados());
+        assertEquals("Milanesa original", persistida.getComidas().get(0).getNombreAlMomento());
+
+        // Mutamos el template (como lo haría un admin desde el CRUD)
+        template.setPrecio(new BigDecimal("999.99"));
+        template.setDiasHabilitados("DOM");
+        template.getComidas().get(0).setCantidad(99);
+
+        // La entidad ya persistida no se ve afectada
+        assertEquals(new BigDecimal("500.00"), persistida.getPrecioSuscripcion());
+        assertEquals("LUN,MAR,MIE,JUE,VIE", persistida.getDiasHabilitados());
+        assertEquals("Milanesa original", persistida.getComidas().get(0).getNombreAlMomento());
+        assertEquals(1, persistida.getComidas().get(0).getCantidad());
+        System.out.println("[OK] mutación del template no afectó la suscripción persistida");
+    }
+
+    // ── Validaciones de dominio ───────────────────────────────────────────────
+
+    @Test
+    @DisplayName("comprarPaquete - rechaza si el template no está DISPONIBLE")
+    public void comprarPaquete_templateNoDisponible() {
+        template.setEstatus(Estatus.NO_DISPONIBLE);
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> suscripcionSemanalService.comprarPaquete(dtoCompra()));
+        assertTrue(ex.getMessage().contains("no está disponible"));
+        verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] rechazó compra con estatus NO_DISPONIBLE");
+    }
+
+    @Test
+    @DisplayName("comprarPaquete - código de recuperación auto-generado de 8 chars")
+    public void comprarPaquete_codigoAutogenerado() {
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertNotNull(resp.getCodigoRecuperacion());
+        assertEquals(8, resp.getCodigoRecuperacion().length());
+        assertEquals(resp.getCodigoRecuperacion(), resp.getCodigoRecuperacion().toUpperCase());
+        System.out.println("[OK] código auto-generado: " + resp.getCodigoRecuperacion());
+    }
+
+    @Test
+    @DisplayName("comprarPaquete - CA3: response expone todos los campos del snapshot al cliente/admin")
+    public void comprarPaquete_responseExponeSnapshot() {
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
+                Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa")));
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> {
+            SuscripcionSemanal s = inv.getArgument(0);
+            s.setIdSuscripcionSemanal(42);
+            return s;
+        });
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertAll(
+                () -> assertNotNull(resp.getFechaInicio(), "fechaInicio"),
+                () -> assertNotNull(resp.getFechaExpiracion(), "fechaExpiracion"),
+                () -> assertNotNull(resp.getIdPaqueteTemplate(), "idPaqueteTemplate"),
+                () -> assertNotNull(resp.getIdCuentaClienteWeb(), "idCuentaClienteWeb"),
+                () -> assertNotNull(resp.getDuracionSemanas(), "duracionSemanas"),
+                () -> assertNotNull(resp.getDiasHabilitados(), "diasHabilitados"),
+                () -> assertFalse(resp.getComidas().isEmpty(), "comidas"),
+                () -> assertNotNull(resp.getCodigoRecuperacion(), "codigoRecuperacion")
+        );
+        System.out.println("[OK] response expone snapshot completo al cliente/admin");
+    }
+
+    // ── Rellena identificador automático ──────────────────────────────────────
+
+    @Test
+    @DisplayName("comprarPaquete - si no se da identificador, usa 'Cliente web #<id>'")
+    public void comprarPaquete_identificadorAutomatico() {
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SuscripcionSemanalCompraRequestDTO dto = dtoCompra();
+        dto.setIdentificadorCliente(null);
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dto);
+
+        assertEquals("Cliente web #99", resp.getIdentificadorCliente());
+        System.out.println("[OK] identificador automático: " + resp.getIdentificadorCliente());
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // HU05 — Compra restringida a clientes registrados
+    // ══════════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("HU05 CA1: rechaza compra WEB cuando idCuentaClienteWeb es null")
+    public void comprarPaquete_hu05_sinIdCuentaClienteWeb() {
+        SuscripcionSemanalCompraRequestDTO dto = dtoCompra();
+        dto.setIdCuentaClienteWeb(null);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> suscripcionSemanalService.comprarPaquete(dto));
+        assertEquals(ErrorCode.CLIENTE_NO_REGISTRADO, ex.getTipoErrorCode());
+        assertTrue(ex.getMessage().contains("iniciar sesión"));
+        verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
+        verify(paqueteTemplateService, never()).findEntityById(anyInt());
+        System.out.println("[OK] HU05 rechazó compra sin idCuentaClienteWeb");
+    }
+
+    @Test
+    @DisplayName("HU05 CA1: rechaza compra WEB cuando la cuenta no existe en BD")
+    public void comprarPaquete_hu05_cuentaInexistente() {
+        // Override el stub lenient del @BeforeEach: esta cuenta no existe.
+        when(clienteCuentaWebRepository.existsById(99)).thenReturn(false);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> suscripcionSemanalService.comprarPaquete(dtoCompra()));
+        assertEquals(ErrorCode.CLIENTE_NO_REGISTRADO, ex.getTipoErrorCode());
+        verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU05 rechazó compra con cuenta inexistente");
+    }
+
+    @Test
+    @DisplayName("HU05 CA3: origen=COCINA (admin) NO requiere idCuentaClienteWeb")
+    public void comprarPaquete_hu05_cocinaNoRequiereCuenta() {
+        SuscripcionSemanalCompraRequestDTO dto = dtoCompra();
+        dto.setOrigen(OrigenSuscripcion.COCINA);
+        dto.setIdCuentaClienteWeb(null);
+        dto.setIdentificadorCliente("Doña Rubí (pago manual)");
+
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dto);
+
+        assertEquals(OrigenSuscripcion.COCINA, resp.getOrigen());
+        assertNull(resp.getIdCuentaClienteWeb());
+        // El check HU05 debe haberse salteado (verify existsById no fue invocado)
+        verify(clienteCuentaWebRepository, never()).existsById(anyInt());
+        System.out.println("[OK] HU05 permite origen=COCINA sin cuenta web");
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // HU03 — No acumulable
+    // ══════════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("HU03 CA1: rechaza compra si el cliente ya tiene una subscripción activa")
+    public void comprarPaquete_hu03_ya_hay_activa() {
+        SuscripcionSemanal activa = SuscripcionSemanal.builder()
+                .idSuscripcionSemanal(77)
+                .idCuentaClienteWeb(99)
+                .activo(true)
+                .fechaExpiracion(java.time.LocalDate.of(2099, 12, 31))
+                .build();
+        when(suscripcionSemanalRepository
+                .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        eq(99), any(java.time.LocalDate.class)))
+                .thenReturn(java.util.Optional.of(activa));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> suscripcionSemanalService.comprarPaquete(dtoCompra()));
+
+        assertEquals(ErrorCode.SUBSCRIPCION_YA_ACTIVA, ex.getTipoErrorCode());
+        assertTrue(ex.getMessage().contains("2099-12-31"),
+                "El mensaje debe incluir la fecha de expiración: " + ex.getMessage());
+        verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 rechazó compra con subscripción activa hasta " + activa.getFechaExpiracion());
+    }
+
+    @Test
+    @DisplayName("HU03 CA2: permite compra cuando la anterior ya expiró (Optional.empty)")
+    public void comprarPaquete_hu03_anterior_expirada() {
+        // Default del mock devuelve Optional.empty → sin activa.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertNotNull(resp);
+        assertEquals(99, resp.getIdCuentaClienteWeb());
+        verify(suscripcionSemanalRepository).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 permitió compra sin activa previa");
+    }
+
+    @Test
+    @DisplayName("HU03: no valida acumulación si no hay idCuentaClienteWeb (ej. COCINA con identificador libre)")
+    public void comprarPaquete_hu03_sin_cuenta_no_valida() {
+        SuscripcionSemanalCompraRequestDTO dto = dtoCompra();
+        dto.setOrigen(OrigenSuscripcion.COCINA);
+        dto.setIdCuentaClienteWeb(null);
+        dto.setIdentificadorCliente("Walkin manual");
+
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        suscripcionSemanalService.comprarPaquete(dto);
+
+        // El query de HU03 NO se invoca cuando no hay cuenta.
+        verify(suscripcionSemanalRepository, never())
+                .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        any(), any());
+        System.out.println("[OK] HU03 no se ejecuta sin idCuentaClienteWeb");
+    }
+}
