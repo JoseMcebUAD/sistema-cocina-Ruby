@@ -79,9 +79,9 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
     // Virtual threads (Java 21): un hilo virtual por tarea, sin pool fijo — ideal para I/O bloqueante.
     private static final Executor EXECUTOR_VALIDACION = Executors.newVirtualThreadPerTaskExecutor();
 
-    // Carrito del link (canal WEB): solo se aceptan pagos con tarjeta (terminal/datáfono) y efectivo.
+    // Carrito del link (canal WEB): tarjeta (terminal/datáfono), efectivo y MercadoPago.
     private static final Set<MetodoPago> METODOS_PAGO_WEB_PERMITIDOS =
-            Set.of(MetodoPago.TARJETA, MetodoPago.EFECTIVO);
+            Set.of(MetodoPago.TARJETA, MetodoPago.EFECTIVO, MetodoPago.MERCADO_PAGO);
 
     public PedidoValidationImp(ComidaRepository comidaRepository,
                                DesayunoRepository desayunoRepository,
