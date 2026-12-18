@@ -46,6 +46,12 @@ public class PedidoResponseDTO {
      * aún no fue aprobado o el pedido no usa MERCADO_PAGO.
      */
     private LocalDateTime fechaPagoMercadoPago;
+    /**
+     * Nuevo {@code initPoint} generado al editar un pedido MP no pagado (CA7). Presente
+     * solo en la respuesta de {@code PUT /web/pedidos/{id}}; {@code null} en todos los
+     * demás contextos.
+     */
+    private String nuevoInitPointMP;
     private boolean impreso;
     /**
      * Instante en que el pedido salió de la ventana de prórroga y se envió a cocina.
@@ -148,6 +154,9 @@ public class PedidoResponseDTO {
 
     public LocalDateTime getFechaPagoMercadoPago() { return fechaPagoMercadoPago; }
     public void setFechaPagoMercadoPago(LocalDateTime fechaPagoMercadoPago) { this.fechaPagoMercadoPago = fechaPagoMercadoPago; }
+
+    public String getNuevoInitPointMP() { return nuevoInitPointMP; }
+    public void setNuevoInitPointMP(String nuevoInitPointMP) { this.nuevoInitPointMP = nuevoInitPointMP; }
 
     public boolean isImpreso() { return impreso; }
     public void setImpreso(boolean impreso) { this.impreso = impreso; }

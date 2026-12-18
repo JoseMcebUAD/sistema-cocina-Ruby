@@ -2,6 +2,7 @@ package com.pedidoweb;
 
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.PedidoCreadoDesde;
+import com.cocinarubi.DBConstants.TipoHorario;
 import com.cocinarubi.DBConstants.TipoPedido;
 import com.cocinarubi.dao.ClienteRepository;
 import com.cocinarubi.dao.CodigoClienteRepository;
@@ -10,16 +11,20 @@ import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.dao.TarifaEspecialRepository;
 import com.cocinarubi.domain.entity.Cliente;
+import com.cocinarubi.domain.entity.HorarioAtencion;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.mapper.OfertaMapper;
 import com.cocinarubi.domain.mapper.PedidoMapper;
 import com.cocinarubi.domain.service.CatalogoPedidoService;
 import com.cocinarubi.domain.service.ComboService;
+import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.domain.service.web.PedidoWebService;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
+import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO;
+import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import com.cocinarubi.presentation.filter.ClienteSessionFilter;
 import com.cocinarubi.presentation.strategy.strategyImplementation.PedidoConfirmationImp;
 import com.cocinarubi.presentation.strategy.strategyImplementation.PedidoValidationImp;
@@ -33,16 +38,22 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -69,6 +80,7 @@ public class PedidoWebServiceTest {
     @Mock private ComboService comboService;
     @Mock private OfertaMapper ofertaMapper;
     @Mock private MercadoPagoTransaccionRepository transaccionRepository;
+    @Mock private MercadoPagoService mercadoPagoService;
 
     private PedidoWebService pedidoWebService;
 
@@ -88,7 +100,8 @@ public class PedidoWebServiceTest {
         pedidoWebService = new PedidoWebService(
                 pedidoRepository, pedidoValidation, pedidoConfirmation, pedidoMapper,
                 catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta,
-                clienteRepository, horarioRepo, rutaService, httpRequest, codigoClienteRepository);
+                clienteRepository, horarioRepo, rutaService, httpRequest, codigoClienteRepository,
+                mercadoPagoService);
 
         // Autenticación WEB: el filtro ya dejó el Cliente en el request attribute
         Cliente clienteAutenticado = Cliente.builder()
@@ -216,6 +229,79 @@ public class PedidoWebServiceTest {
                 "Debe salir el mensaje del guard; mensaje real: " + ex.getMessage());
         assertFalse(ex.getMessage().contains("ventana"),
                 "No debe haberse alcanzado verificarVentanaEdicion; mensaje real: " + ex.getMessage());
+    }
+
+    // ── Tests MP: excepción CA5 y regeneración CA7 ───────────────────────────
+
+    @Test
+    @DisplayName("update - cambio MP → TRANSFERENCIA con pago pendiente pasa el guard y llega a verificarHorarioModalidad")
+    public void update_cambioMPaTransferencia_conPagoPendiente_permitido() {
+        when(pedidoRepository.findById(ID_PEDIDO))
+                .thenReturn(Optional.of(pedidoEnBD(MetodoPago.MERCADO_PAGO, null, null)));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.TRANSFERENCIA, null);
+
+        // Sin stub de horarioRepo, verificarHorarioModalidad lanza "No hay servicio de ...".
+        // Ese mensaje confirma que el guard de CA5 dejó pasar el cambio MP→TRANSFERENCIA.
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.update(ID_PEDIDO, dto));
+        assertTrue(ex.getMessage().contains(MSG_HORARIO_NO_HAY_SERVICIO),
+                "El flujo debe alcanzar verificarHorarioModalidad; mensaje real: " + ex.getMessage());
+        assertFalse(ex.getMessage().contains(MSG_GUARD_METODO_PAGO),
+                "El guard no debe haber disparado; mensaje real: " + ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("update - cambio EFECTIVO → TRANSFERENCIA sigue siendo bloqueado por el guard")
+    public void update_cambioEfectivoATransferencia_sigueBloqueado() {
+        when(pedidoRepository.findById(ID_PEDIDO))
+                .thenReturn(Optional.of(pedidoEnBD(MetodoPago.EFECTIVO, null, null)));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.TRANSFERENCIA, null);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.update(ID_PEDIDO, dto));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+        assertTrue(ex.getMessage().contains(MSG_GUARD_METODO_PAGO),
+                "El guard debe disparar para EFECTIVO→TRANSFERENCIA; mensaje real: " + ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("update - pedido MP no pagado regenera preference y popula nuevoInitPointMP en la respuesta")
+    public void update_pedidoMPNoPagado_regeneraPreference() {
+        Pedido pedidoMP = pedidoEnBD(MetodoPago.MERCADO_PAGO, null, null);
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(pedidoMP));
+        when(pedidoRepository.saveAndFlush(any())).thenReturn(pedidoMP);
+        lenient().when(pedidoOferta.detectar(any(), any())).thenReturn(List.of());
+        lenient().when(pedidoOferta.sumarAhorros(any())).thenReturn(BigDecimal.ZERO);
+        lenient().when(pedidoOferta.guardar(any(), any())).thenReturn(pedidoMP);
+        when(catalogoPedido.calcularTotal(any())).thenReturn(BigDecimal.TEN);
+        // HorarioAtencion abierto las 24 h para no depender del reloj del CI
+        HorarioAtencion horarioAbierto = HorarioAtencion.builder()
+                .atendiendo(true)
+                .horaInicioAtencionComidas(LocalTime.of(0, 0))
+                .horaCierreAtencionComidas(LocalTime.of(23, 59))
+                .build();
+        when(horarioRepo.findByTipoHorarioAndDiaSemana(any(TipoHorario.class), anyString()))
+                .thenReturn(Optional.of(horarioAbierto));
+        // Mapper: sin transacción MP registrada aún
+        lenient().when(transaccionRepository
+                .findTopByTipoEntidadAndEntidadIdOrderByFechaRegistroDesc(any(), any()))
+                .thenReturn(Optional.empty());
+        MercadoPagoPreferenceResponseDTO prefDto = MercadoPagoPreferenceResponseDTO.builder()
+                .preferenceId("PREF-TEST-123")
+                .initPoint("https://mp.test/checkout?pref=PREF-TEST-123")
+                .sandboxInitPoint("https://sandbox.mp.test/checkout?pref=PREF-TEST-123")
+                .build();
+        when(mercadoPagoService.crearPreferencePedido(any())).thenReturn(prefDto);
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.MERCADO_PAGO, null);
+        PedidoResponseDTO resultado = pedidoWebService.update(ID_PEDIDO, dto);
+
+        assertNotNull(resultado.getNuevoInitPointMP(),
+                "nuevoInitPointMP debe estar presente en la respuesta");
+        assertEquals(prefDto.getInitPoint(), resultado.getNuevoInitPointMP());
+        verify(mercadoPagoService).crearPreferencePedido(any());
     }
 
 }

@@ -18,6 +18,7 @@ import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.entity.Ruta;
 import com.cocinarubi.domain.mapper.PedidoMapper;
 import com.cocinarubi.domain.service.CatalogoPedidoService;
+import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
 import com.cocinarubi.domain.service.PedidoService;
 import com.cocinarubi.domain.service.RutaService;
@@ -26,6 +27,7 @@ import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.request.PedidoDomicilioDTO;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
+import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
@@ -82,6 +84,7 @@ public class PedidoWebService extends PedidoService {
     private final HttpServletRequest httpRequest;
     private final CodigoClienteRepository codigoClienteRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final MercadoPagoService mercadoPagoService;
 
     public PedidoWebService(PedidoRepository pedidoRepository,
                             PedidoValidationImp pedidoValidation,
@@ -95,7 +98,8 @@ public class PedidoWebService extends PedidoService {
                             HorarioAtencionRepository horarioRepo,
                             RutaService rutaService,
                             HttpServletRequest httpRequest,
-                            CodigoClienteRepository codigoClienteRepository) {
+                            CodigoClienteRepository codigoClienteRepository,
+                            MercadoPagoService mercadoPagoService) {
         super(pedidoRepository, pedidoValidation, pedidoConfirmation, pedidoMapper,
                 catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta);
         this.pedidoRepository = pedidoRepository;
@@ -105,6 +109,7 @@ public class PedidoWebService extends PedidoService {
         this.httpRequest = httpRequest;
         this.codigoClienteRepository = codigoClienteRepository;
         this.eventPublisher = eventPublisher;
+        this.mercadoPagoService = mercadoPagoService;
     }
 
     /**
@@ -168,7 +173,17 @@ public class PedidoWebService extends PedidoService {
         verificarRutaGeneral(dto);
         verificarUbicacionDomicilio(dto);
         aplicarTarifaCodigoCliente(dto);
-        return super.update(id, dto);
+        PedidoResponseDTO resultado = super.update(id, dto);
+        // CA7: si el pedido es MP y aún no fue aprobado, la preference anterior quedó
+        // "huérfana" (MP la expira sola a los 30 min); se genera una nueva con el monto
+        // actualizado y se expone el initPoint para que el front redirija al cliente.
+        if (MetodoPago.MERCADO_PAGO.equals(resultado.getMetodoPagoPrincipal()) && !resultado.isPagado()) {
+            Pedido pedidoActualizado = pedidoRepository.findById(id)
+                    .orElseThrow(() -> new BusinessException("Pedido no encontrado", HttpStatus.NOT_FOUND));
+            MercadoPagoPreferenceResponseDTO pref = mercadoPagoService.crearPreferencePedido(pedidoActualizado);
+            resultado.setNuevoInitPointMP(pref.getInitPoint());
+        }
+        return resultado;
     }
 
     private void sincronizarNombreCliente(PedidoRequestDTO dto) {
@@ -308,10 +323,26 @@ public class PedidoWebService extends PedidoService {
      * con la misma regla que el principal porque la HU habla de "método de pago"
      * en general. Cocina/jefa siguen pudiendo corregirlos vía
      * {@code PATCH /pedido/{id}/metodo-pago} porque ese endpoint no pasa por aquí.
+     *
+     * <p>Excepción CA5: se permite cambiar {@code MERCADO_PAGO} → {@code TRANSFERENCIA}
+     * mientras el pago no haya sido aprobado ({@code pagado = false}). En ese estado
+     * el pedido aún no llegó a cocina y el cliente puede optar por otra vía de pago.
+     * El método secundario sigue siendo inmutable en todos los casos.</p>
      */
     private void verificarMetodoPagoInmutable(int id, PedidoRequestDTO dto) {
         Pedido pedido = pedidoRepository.findById(id)
                 .orElseThrow(() -> new BusinessException("Pedido no encontrado", HttpStatus.NOT_FOUND));
+        // CA5: único cambio de método permitido en canal WEB
+        if (MetodoPago.MERCADO_PAGO.equals(pedido.getMetodoPagoPrincipal())
+                && !pedido.isPagado()
+                && MetodoPago.TRANSFERENCIA.equals(dto.getMetodoPagoPrincipal())) {
+            if (!Objects.equals(dto.getMetodoPagoSecundario(), pedido.getMetodoPagoSecundario())) {
+                throw new BusinessException(
+                        "El método de pago no se puede modificar una vez confirmado el pedido",
+                        HttpStatus.UNPROCESSABLE_ENTITY);
+            }
+            return;
+        }
         if (!Objects.equals(dto.getMetodoPagoPrincipal(), pedido.getMetodoPagoPrincipal())
                 || !Objects.equals(dto.getMetodoPagoSecundario(), pedido.getMetodoPagoSecundario())) {
             throw new BusinessException(
