@@ -151,11 +151,14 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
 
                     // ── Rutas públicas ────────────────────────────────────
+                    // /webhooks/** acepta notificaciones de terceros (MercadoPago). La
+                    // autenticacion no es JWT sino validacion HMAC en el controller.
                     .requestMatchers(
                             "/auth/**",
                             "/todos/**",
                             "/web/**",
                             "/menu-web/**",
+                            "/webhooks/**",
                             "/v3/api-docs/**",
                             "/swagger-ui/**",
                             "/swagger-ui.html",

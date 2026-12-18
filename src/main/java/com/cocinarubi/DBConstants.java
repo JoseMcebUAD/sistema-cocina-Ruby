@@ -39,8 +39,8 @@ public class DBConstants {
     public enum TipoHorario { DESAYUNO, COMIDAS }
 
     /***PEDIDO */
-    /** Forma de pago utilizada por el cliente. para  */
-    public enum MetodoPago { TARJETA, EFECTIVO, TRANSFERENCIA }
+    /** Forma de pago utilizada por el cliente. */
+    public enum MetodoPago { TARJETA, EFECTIVO, TRANSFERENCIA, MERCADO_PAGO }
 
     /** Canal por el que se entrega el pedido. */
     public enum TipoPedido { PICK_UP, DOMICILIO, MOSTRADOR }
