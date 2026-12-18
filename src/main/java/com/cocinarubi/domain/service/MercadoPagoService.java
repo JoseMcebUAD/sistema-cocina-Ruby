@@ -24,6 +24,7 @@ import com.mercadopago.resources.preference.Preference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -83,7 +84,14 @@ public class MercadoPagoService {
     // Separado para poder mockear la consulta de Payment en tests. Visibilidad
     // public por la misma razon que newPreferenceClient().
     public Payment findPayment(String paymentId) throws MPException, MPApiException {
-        return new com.mercadopago.client.payment.PaymentClient().get(Long.valueOf(paymentId));
+        Long id;
+        try {
+            id = Long.valueOf(paymentId);
+        } catch (NumberFormatException e) {
+            throw new BusinessException(
+                    "payment_id invalido: " + paymentId, HttpStatus.BAD_REQUEST);
+        }
+        return new com.mercadopago.client.payment.PaymentClient().get(id);
     }
 
     /**
@@ -237,7 +245,17 @@ public class MercadoPagoService {
         txn.setPayerEmail(payment.getPayer() != null ? payment.getPayer().getEmail() : null);
         txn.setFechaCreacion(toLocalDateTime(payment.getDateCreated()));
         txn.setFechaAprobacion(toLocalDateTime(payment.getDateApproved()));
-        transaccionRepository.save(txn);
+        txn.setRawNotification(payment.toString());
+        try {
+            transaccionRepository.save(txn);
+        } catch (DataIntegrityViolationException e) {
+            // Race: dos webhooks concurrentes con el mismo payment_id entraron antes del commit
+            // del primero; el UNIQUE constraint rechaza al segundo. Respondemos 200 (idempotente)
+            // porque el primer webhook ya aplico (o esta aplicando) los efectos.
+            log.info("MercadoPago webhook: race con UNIQUE payment_id={} status={}, ignorado",
+                    payment.getId(), payment.getStatus());
+            return;
+        }
 
         if (!STATUS_APPROVED.equals(payment.getStatus())) {
             log.info("MercadoPago webhook: estado {} registrado (sin side effects)", payment.getStatus());

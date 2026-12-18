@@ -330,7 +330,7 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
             throw new BusinessException(
                     "El método de pago '" + dto.getMetodoPagoPrincipal()
                             + "' no está disponible en el carrito del link. "
-                            + "Solo se aceptan TARJETA y EFECTIVO.",
+                            + "Solo se aceptan TARJETA, EFECTIVO y MERCADO_PAGO.",
                     HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
         }
         if (dto.getMetodoPagoSecundario() != null
@@ -338,7 +338,7 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
             throw new BusinessException(
                     "El método de pago secundario '" + dto.getMetodoPagoSecundario()
                             + "' no está disponible en el carrito del link. "
-                            + "Solo se aceptan TARJETA y EFECTIVO.",
+                            + "Solo se aceptan TARJETA, EFECTIVO y MERCADO_PAGO.",
                     HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
         }
     }

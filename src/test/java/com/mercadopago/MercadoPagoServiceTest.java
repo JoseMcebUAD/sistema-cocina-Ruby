@@ -159,6 +159,65 @@ class MercadoPagoServiceTest {
     }
 
     @Test
+    void pagoPendingLuegoApproved_aplicaAprobacion() throws Exception {
+        String paymentId = "99";
+        String secret = "s";
+        String reqId = "r1";
+        String sig = firmar(paymentId, reqId, "100", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(99L, "approved", "approved",
+                "PEDIDO_42", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        MercadoPagoTransaccion existente = new MercadoPagoTransaccion();
+        existente.setPaymentId("99");
+        existente.setStatus("pending");
+        when(transaccionRepository.findByPaymentId("99")).thenReturn(Optional.of(existente));
+        when(transaccionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(42);
+        pedido.setPagado(false);
+        when(pedidoRepository.findById(42)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.procesarNotificacion(paymentId, "ts=100,v1=" + sig, reqId);
+
+        assertTrue(pedido.isPagado());
+        verify(eventPublisher).publishEvent(any(PedidoWebActualizadoEvent.class));
+    }
+
+    @Test
+    void preferencePedidoConMontoNull_lanza422() {
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(42);
+        pedido.setPrecioFinalOrden(null);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferencePedido(pedido));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void preferencePedidoConMontoCero_lanza422() {
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(42);
+        pedido.setPrecioFinalOrden(BigDecimal.ZERO);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferencePedido(pedido));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void paymentIdNoNumerico_lanza400() {
+        when(mpProperties.getWebhookSecret()).thenReturn("s");
+        String sig = firmar("abc", "r1", "100", "s");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.procesarNotificacion("abc", "ts=100,v1=" + sig, "r1"));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
+    }
+
+    @Test
     void externalReferenceMalFormado_lanza400() throws Exception {
         String paymentId = "99";
         String secret = "s";
