@@ -6,7 +6,7 @@
 -- 1. Extender el enum MetodoPago en pedido.
 ALTER TABLE pedido
     MODIFY COLUMN metodo_pago_principal
-        ENUM('TARJETA','EFECTIVO','TRANSFERENCIA','MERCADO_PAGO') NOT NULL;
+        ENUM('TARJETA','EFECTIVO','TRANSFERENCIA','MERCADO_PAGO') NULL;
 
 -- metodo_pago_secundario quedo NULL desde V8; mantenemos esa nullabilidad.
 ALTER TABLE pedido
