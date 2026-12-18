@@ -6,6 +6,7 @@ import com.cocinarubi.DBConstants.TipoPedido;
 import com.cocinarubi.dao.ClienteRepository;
 import com.cocinarubi.dao.CodigoClienteRepository;
 import com.cocinarubi.dao.HorarioAtencionRepository;
+import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.dao.TarifaEspecialRepository;
 import com.cocinarubi.domain.entity.Cliente;
@@ -67,6 +68,7 @@ public class PedidoWebServiceTest {
     @Mock private CodigoClienteRepository codigoClienteRepository;
     @Mock private ComboService comboService;
     @Mock private OfertaMapper ofertaMapper;
+    @Mock private MercadoPagoTransaccionRepository transaccionRepository;
 
     private PedidoWebService pedidoWebService;
 
@@ -82,7 +84,7 @@ public class PedidoWebServiceTest {
     @BeforeEach
     void setUp() {
         // OfertaMapper se inyecta al PedidoMapper (dependencia indirecta), no al service directamente.
-        PedidoMapper pedidoMapper = spy(new PedidoMapper(comboService, clienteRepository, ofertaMapper));
+        PedidoMapper pedidoMapper = spy(new PedidoMapper(comboService, clienteRepository, ofertaMapper, transaccionRepository));
         pedidoWebService = new PedidoWebService(
                 pedidoRepository, pedidoValidation, pedidoConfirmation, pedidoMapper,
                 catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta,

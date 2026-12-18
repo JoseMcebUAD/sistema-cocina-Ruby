@@ -1,6 +1,9 @@
 package com.cocinarubi.domain.mapper;
 
+import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.dao.ClienteRepository;
+import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
+import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
 import com.cocinarubi.domain.entity.Basico;
 import com.cocinarubi.domain.entity.BasicoPedido;
 import com.cocinarubi.DBConstants.TipoLineaCombo;
@@ -61,12 +64,15 @@ public class PedidoMapper {
     private final ComboService comboService;
     private final ClienteRepository clienteRepository;
     private final OfertaMapper ofertaMapper;
+    private final MercadoPagoTransaccionRepository transaccionRepository;
 
     public PedidoMapper(ComboService comboService, ClienteRepository clienteRepository,
-                        OfertaMapper ofertaMapper) {
+                        OfertaMapper ofertaMapper,
+                        MercadoPagoTransaccionRepository transaccionRepository) {
         this.comboService = comboService;
         this.clienteRepository = clienteRepository;
         this.ofertaMapper = ofertaMapper;
+        this.transaccionRepository = transaccionRepository;
     }
 
     /**
@@ -192,6 +198,17 @@ public class PedidoMapper {
         // null mientras el pedido WEB sigue en la ventana de 3 min: la web lo usa
         // para derivar el estado "en_ventana" y bloquear la cancelación.
         dto.setConfirmadoCocinaEn(pedido.getConfirmadoCocinaEn());
+        // Solo consulta transacciones MP para pedidos con ese método; evita hit innecesario
+        // para el resto del catálogo (EFECTIVO, TARJETA, TRANSFERENCIA).
+        if (MetodoPago.MERCADO_PAGO.equals(pedido.getMetodoPagoPrincipal())) {
+            transaccionRepository
+                    .findTopByTipoEntidadAndEntidadIdOrderByFechaRegistroDesc(
+                            MercadoPagoTransaccion.TipoEntidad.PEDIDO, (long) pedido.getIdPedido())
+                    .ifPresent(txn -> {
+                        dto.setEstadoPagoMercadoPago(txn.getStatus());
+                        dto.setFechaPagoMercadoPago(txn.getFechaAprobacion());
+                    });
+        }
         if (!pedido.getOfertasPedido().isEmpty()) {
             List<OfertaPedidoResponseDTO> ofertasAplicadas = pedido.getOfertasPedido().stream()
                     .map(ofertaMapper::toOfertaPedidoResponse)

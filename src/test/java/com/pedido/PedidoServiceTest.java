@@ -4,6 +4,7 @@ import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.PedidoCreadoDesde;
 import com.cocinarubi.DBConstants.TipoPedido;
 import com.cocinarubi.dao.ClienteRepository;
+import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.domain.entity.Basico;
 import com.cocinarubi.domain.entity.BasicoComplemento;
@@ -64,6 +65,7 @@ public class PedidoServiceTest {
     @Mock private ComboService comboService;
     @Mock private ClienteRepository clienteRepository;
     @Mock private OfertaMapper ofertaMapper;
+    @Mock private MercadoPagoTransaccionRepository transaccionRepository;
     @Mock private PedidoOfertaService pedidoOferta;
 
     private PedidoMapper pedidoMapper;
@@ -71,7 +73,7 @@ public class PedidoServiceTest {
 
     @BeforeEach
     void setUp() {
-        pedidoMapper = spy(new PedidoMapper(comboService, clienteRepository, ofertaMapper));
+        pedidoMapper = spy(new PedidoMapper(comboService, clienteRepository, ofertaMapper, transaccionRepository));
         pedidoService = new PedidoService(
                 pedidoRepository, pedidoValidation, pedidoConfirmation,
                 pedidoMapper, catalogoPedido, eventPublisher, tarifaEspecialRepository,

@@ -35,6 +35,17 @@ public class PedidoResponseDTO {
     private String nombreCliente;
     private TipoDescuento tipoDescuento;
     private boolean pagado;
+    /**
+     * Estado del pago en MercadoPago: "approved", "pending", "rejected", "in_process",
+     * "cancelled", "refunded". {@code null} si el pedido no usa MERCADO_PAGO o no tiene
+     * transacción registrada aún.
+     */
+    private String estadoPagoMercadoPago;
+    /**
+     * Instante en que MercadoPago aprobó el pago (zona Mérida). {@code null} si el pago
+     * aún no fue aprobado o el pedido no usa MERCADO_PAGO.
+     */
+    private LocalDateTime fechaPagoMercadoPago;
     private boolean impreso;
     /**
      * Instante en que el pedido salió de la ventana de prórroga y se envió a cocina.
@@ -131,6 +142,12 @@ public class PedidoResponseDTO {
 
     public boolean isPagado() { return pagado; }
     public void setPagado(boolean pagado) { this.pagado = pagado; }
+
+    public String getEstadoPagoMercadoPago() { return estadoPagoMercadoPago; }
+    public void setEstadoPagoMercadoPago(String estadoPagoMercadoPago) { this.estadoPagoMercadoPago = estadoPagoMercadoPago; }
+
+    public LocalDateTime getFechaPagoMercadoPago() { return fechaPagoMercadoPago; }
+    public void setFechaPagoMercadoPago(LocalDateTime fechaPagoMercadoPago) { this.fechaPagoMercadoPago = fechaPagoMercadoPago; }
 
     public boolean isImpreso() { return impreso; }
     public void setImpreso(boolean impreso) { this.impreso = impreso; }
