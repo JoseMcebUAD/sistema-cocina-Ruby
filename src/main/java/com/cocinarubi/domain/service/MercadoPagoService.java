@@ -1,0 +1,310 @@
+package com.cocinarubi.domain.service;
+
+import com.cocinarubi.DBConstants.MetodoPago;
+import com.cocinarubi.config.MercadoPagoProperties;
+import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
+import com.cocinarubi.dao.PedidoRepository;
+import com.cocinarubi.dao.SuscripcionSemanalRepository;
+import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
+import com.cocinarubi.domain.entity.MercadoPagoTransaccion.TipoEntidad;
+import com.cocinarubi.domain.entity.Pedido;
+import com.cocinarubi.domain.entity.SuscripcionSemanal;
+import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
+import com.cocinarubi.exception.BusinessException;
+import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO;
+import com.cocinarubi.util.MercadoPagoSignatureValidator;
+import com.mercadopago.client.preference.PreferenceBackUrlsRequest;
+import com.mercadopago.client.preference.PreferenceClient;
+import com.mercadopago.client.preference.PreferenceItemRequest;
+import com.mercadopago.client.preference.PreferenceRequest;
+import com.mercadopago.exceptions.MPApiException;
+import com.mercadopago.exceptions.MPException;
+import com.mercadopago.resources.payment.Payment;
+import com.mercadopago.resources.preference.Preference;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Orquesta la integracion con MercadoPago: creacion de preferences (checkout pro)
+ * y procesamiento de webhooks. Capa: Service — logica de negocio de pagos MP.
+ *
+ * <p>Procesar webhook: la firma HMAC se valida afuera del service (controller),
+ * aqui asumimos que el {@code paymentId} ya fue verificado. Re-consultamos al SDK
+ * con {@code Payment.get(id)} para no confiar en el body del webhook; MP
+ * recomienda tratar el webhook como un ping y buscar la verdad en la API.</p>
+ */
+@Service
+public class MercadoPagoService {
+
+    private static final Logger log = LoggerFactory.getLogger(MercadoPagoService.class);
+
+    private static final String STATUS_APPROVED = "approved";
+    private static final String EXTERNAL_REF_PEDIDO = "PEDIDO_";
+    private static final String EXTERNAL_REF_SUSCRIPCION = "SUSCRIPCION_";
+
+    private final MercadoPagoProperties mpProperties;
+    private final MercadoPagoSignatureValidator signatureValidator;
+    private final MercadoPagoTransaccionRepository transaccionRepository;
+    private final PedidoRepository pedidoRepository;
+    private final SuscripcionSemanalRepository suscripcionRepository;
+    private final ApplicationEventPublisher eventPublisher;
+
+    public MercadoPagoService(MercadoPagoProperties mpProperties,
+                              MercadoPagoSignatureValidator signatureValidator,
+                              MercadoPagoTransaccionRepository transaccionRepository,
+                              PedidoRepository pedidoRepository,
+                              SuscripcionSemanalRepository suscripcionRepository,
+                              ApplicationEventPublisher eventPublisher) {
+        this.mpProperties = mpProperties;
+        this.signatureValidator = signatureValidator;
+        this.transaccionRepository = transaccionRepository;
+        this.pedidoRepository = pedidoRepository;
+        this.suscripcionRepository = suscripcionRepository;
+        this.eventPublisher = eventPublisher;
+    }
+
+    // Separado para poder mockear la creacion del cliente en tests. Visibilidad
+    // public para que el test en otro paquete pueda hacer doReturn(...).when(service)...
+    public PreferenceClient newPreferenceClient() {
+        return new PreferenceClient();
+    }
+
+    // Separado para poder mockear la consulta de Payment en tests. Visibilidad
+    // public por la misma razon que newPreferenceClient().
+    public Payment findPayment(String paymentId) throws MPException, MPApiException {
+        return new com.mercadopago.client.payment.PaymentClient().get(Long.valueOf(paymentId));
+    }
+
+    /**
+     * Crea una preference en MP para un pedido. El monto lo calcula el service
+     * desde {@code pedido.precioFinalOrden} para que el front no pueda manipularlo.
+     */
+    public MercadoPagoPreferenceResponseDTO crearPreferencePedido(Pedido pedido) {
+        if (pedido == null) {
+            throw new BusinessException("Pedido requerido para crear preference", HttpStatus.BAD_REQUEST);
+        }
+        BigDecimal monto = pedido.getPrecioFinalOrden();
+        if (monto == null || monto.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException(
+                    "El pedido no tiene un precio final valido para iniciar el pago",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+
+        String externalReference = EXTERNAL_REF_PEDIDO + pedido.getIdPedido();
+        String titulo = "Pedido Cocina Rubi #" + pedido.getIdPedido();
+        return crearPreference(externalReference, titulo, monto);
+    }
+
+    /**
+     * Crea una preference en MP para una suscripcion semanal. Base para HU30.
+     */
+    public MercadoPagoPreferenceResponseDTO crearPreferenceSuscripcion(SuscripcionSemanal suscripcion) {
+        if (suscripcion == null) {
+            throw new BusinessException("Suscripcion requerida", HttpStatus.BAD_REQUEST);
+        }
+        BigDecimal monto = suscripcion.getPrecioSuscripcion();
+        if (monto == null || monto.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException(
+                    "La suscripcion no tiene un precio valido para iniciar el pago",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+
+        String externalReference = EXTERNAL_REF_SUSCRIPCION + suscripcion.getIdSuscripcionSemanal();
+        String titulo = "Suscripcion semanal Cocina Rubi #" + suscripcion.getIdSuscripcionSemanal();
+        return crearPreference(externalReference, titulo, monto);
+    }
+
+    private MercadoPagoPreferenceResponseDTO crearPreference(String externalReference,
+                                                             String titulo,
+                                                             BigDecimal monto) {
+        PreferenceItemRequest item = PreferenceItemRequest.builder()
+                .title(titulo)
+                .quantity(1)
+                .currencyId("MXN")
+                .unitPrice(monto)
+                .build();
+
+        String backUrlBase = mpProperties.getBackUrlBase();
+        PreferenceBackUrlsRequest backUrls = null;
+        if (backUrlBase != null && !backUrlBase.isBlank()) {
+            String sep = backUrlBase.endsWith("/") ? "" : "/";
+            backUrls = PreferenceBackUrlsRequest.builder()
+                    .success(backUrlBase + sep + "confirmacion?ref=" + externalReference)
+                    .failure(backUrlBase + sep + "confirmacion?ref=" + externalReference)
+                    .pending(backUrlBase + sep + "confirmacion?ref=" + externalReference)
+                    .build();
+        }
+
+        PreferenceRequest.PreferenceRequestBuilder prefBuilder = PreferenceRequest.builder()
+                .items(List.of(item))
+                .externalReference(externalReference)
+                .expires(true)
+                .expirationDateTo(OffsetDateTime.now(ZoneId.of("America/Merida")).plusMinutes(30));
+
+        String notificationUrl = mpProperties.getNotificationUrl();
+        if (notificationUrl != null && !notificationUrl.isBlank()) {
+            prefBuilder.notificationUrl(notificationUrl);
+        }
+        if (backUrls != null) {
+            prefBuilder.backUrls(backUrls).autoReturn("approved");
+        }
+
+        try {
+            Preference preference = newPreferenceClient().create(prefBuilder.build());
+            return MercadoPagoPreferenceResponseDTO.builder()
+                    .preferenceId(preference.getId())
+                    .initPoint(preference.getInitPoint())
+                    .sandboxInitPoint(preference.getSandboxInitPoint())
+                    .build();
+        } catch (MPApiException e) {
+            log.error("MercadoPago create preference api error: status={} ref={}",
+                    e.getStatusCode(), externalReference);
+            throw new BusinessException(
+                    "No se pudo iniciar el pago con MercadoPago", HttpStatus.BAD_GATEWAY);
+        } catch (MPException e) {
+            log.error("MercadoPago create preference error: ref={} msg={}",
+                    externalReference, e.getMessage());
+            throw new BusinessException(
+                    "No se pudo iniciar el pago con MercadoPago", HttpStatus.BAD_GATEWAY);
+        }
+    }
+
+    /**
+     * Procesa una notificacion de webhook. Valida la firma, re-consulta al SDK
+     * y aplica los efectos a Pedido/Suscripcion de forma idempotente.
+     *
+     * @throws BusinessException con 401 si la firma no valida, 400 si el body es invalido.
+     */
+    @Transactional
+    public void procesarNotificacion(String paymentId, String xSignature, String xRequestId) {
+        boolean firmaValida = signatureValidator.validar(
+                xSignature, xRequestId, paymentId, mpProperties.getWebhookSecret());
+        if (!firmaValida) {
+            log.warn("MercadoPago webhook firma invalida: payment_id={} request_id={}",
+                    paymentId, xRequestId);
+            throw new BusinessException("Firma invalida", HttpStatus.UNAUTHORIZED);
+        }
+
+        Payment payment;
+        try {
+            payment = findPayment(paymentId);
+        } catch (MPApiException e) {
+            log.warn("MercadoPago Payment.get fallo: payment_id={} status={}",
+                    paymentId, e.getStatusCode());
+            throw new BusinessException(
+                    "No se pudo consultar el pago en MercadoPago", HttpStatus.BAD_GATEWAY);
+        } catch (MPException e) {
+            log.warn("MercadoPago Payment.get fallo: payment_id={} msg={}",
+                    paymentId, e.getMessage());
+            throw new BusinessException(
+                    "No se pudo consultar el pago en MercadoPago", HttpStatus.BAD_GATEWAY);
+        }
+
+        String externalReference = payment.getExternalReference();
+        TipoEntidad tipo = parsearTipoEntidad(externalReference);
+        Long entidadId = parsearEntidadId(externalReference);
+
+        Optional<MercadoPagoTransaccion> existente =
+                transaccionRepository.findByPaymentId(String.valueOf(payment.getId()));
+        if (existente.isPresent()
+                && existente.get().getStatus() != null
+                && existente.get().getStatus().equals(payment.getStatus())) {
+            log.info("MercadoPago webhook idempotente: payment_id={} status={} (no se reaplica)",
+                    payment.getId(), payment.getStatus());
+            return;
+        }
+
+        MercadoPagoTransaccion txn = existente.orElseGet(MercadoPagoTransaccion::new);
+        txn.setPaymentId(String.valueOf(payment.getId()));
+        txn.setExternalReference(externalReference);
+        txn.setTipoEntidad(tipo);
+        txn.setEntidadId(entidadId);
+        txn.setStatus(payment.getStatus());
+        txn.setStatusDetail(payment.getStatusDetail());
+        txn.setMonto(payment.getTransactionAmount());
+        txn.setMoneda(payment.getCurrencyId() != null ? payment.getCurrencyId() : "MXN");
+        txn.setPayerEmail(payment.getPayer() != null ? payment.getPayer().getEmail() : null);
+        txn.setFechaCreacion(toLocalDateTime(payment.getDateCreated()));
+        txn.setFechaAprobacion(toLocalDateTime(payment.getDateApproved()));
+        transaccionRepository.save(txn);
+
+        if (!STATUS_APPROVED.equals(payment.getStatus())) {
+            log.info("MercadoPago webhook: estado {} registrado (sin side effects)", payment.getStatus());
+            return;
+        }
+
+        if (tipo == TipoEntidad.PEDIDO) {
+            aplicarAprobacionPedido(entidadId);
+        } else if (tipo == TipoEntidad.SUSCRIPCION) {
+            aplicarAprobacionSuscripcion(entidadId);
+        }
+    }
+
+    private void aplicarAprobacionPedido(Long idPedido) {
+        Pedido pedido = pedidoRepository.findById(idPedido.intValue()).orElse(null);
+        if (pedido == null) {
+            log.warn("MercadoPago webhook approved sobre pedido inexistente: id={}", idPedido);
+            return;
+        }
+        if (pedido.isPagado()) return;
+
+        pedido.setPagado(true);
+        pedido.setMetodoPagoPrincipal(MetodoPago.MERCADO_PAGO);
+        pedidoRepository.save(pedido);
+        // PedidoWebActualizadoEvent: refresca la lista de pedidos en el dashboard mobile via STOMP
+        eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+        log.info("MercadoPago webhook: pedido {} marcado como pagado", idPedido);
+    }
+
+    private void aplicarAprobacionSuscripcion(Long idSuscripcion) {
+        SuscripcionSemanal sub = suscripcionRepository.findById(idSuscripcion.intValue()).orElse(null);
+        if (sub == null) {
+            log.warn("MercadoPago webhook approved sobre suscripcion inexistente: id={}", idSuscripcion);
+            return;
+        }
+        if (sub.isActivo()) return;
+        sub.setActivo(true);
+        sub.setMetodoPago(MetodoPago.MERCADO_PAGO);
+        suscripcionRepository.save(sub);
+        log.info("MercadoPago webhook: suscripcion {} activada", idSuscripcion);
+    }
+
+    private TipoEntidad parsearTipoEntidad(String externalReference) {
+        if (externalReference == null) {
+            throw new BusinessException("External reference ausente", HttpStatus.BAD_REQUEST);
+        }
+        if (externalReference.startsWith(EXTERNAL_REF_PEDIDO)) return TipoEntidad.PEDIDO;
+        if (externalReference.startsWith(EXTERNAL_REF_SUSCRIPCION)) return TipoEntidad.SUSCRIPCION;
+        throw new BusinessException(
+                "External reference desconocido: " + externalReference, HttpStatus.BAD_REQUEST);
+    }
+
+    private Long parsearEntidadId(String externalReference) {
+        int idx = externalReference.indexOf('_');
+        if (idx < 0 || idx == externalReference.length() - 1) {
+            throw new BusinessException(
+                    "External reference mal formado: " + externalReference, HttpStatus.BAD_REQUEST);
+        }
+        try {
+            return Long.valueOf(externalReference.substring(idx + 1));
+        } catch (NumberFormatException e) {
+            throw new BusinessException(
+                    "External reference mal formado: " + externalReference, HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private LocalDateTime toLocalDateTime(OffsetDateTime odt) {
+        return odt != null ? odt.atZoneSameInstant(ZoneId.of("America/Merida")).toLocalDateTime() : null;
+    }
+}

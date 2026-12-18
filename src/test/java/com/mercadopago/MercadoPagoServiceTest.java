@@ -1,0 +1,228 @@
+package com.mercadopago;
+
+import com.cocinarubi.DBConstants.MetodoPago;
+import com.cocinarubi.config.MercadoPagoProperties;
+import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
+import com.cocinarubi.dao.PedidoRepository;
+import com.cocinarubi.dao.SuscripcionSemanalRepository;
+import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
+import com.cocinarubi.domain.entity.Pedido;
+import com.cocinarubi.domain.service.MercadoPagoService;
+import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
+import com.cocinarubi.exception.BusinessException;
+import com.cocinarubi.util.MercadoPagoSignatureValidator;
+import com.mercadopago.resources.payment.Payment;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class MercadoPagoServiceTest {
+
+    @Mock private MercadoPagoProperties mpProperties;
+    @Mock private MercadoPagoTransaccionRepository transaccionRepository;
+    @Mock private PedidoRepository pedidoRepository;
+    @Mock private SuscripcionSemanalRepository suscripcionRepository;
+    @Mock private ApplicationEventPublisher eventPublisher;
+
+    private MercadoPagoSignatureValidator signatureValidator;
+    private MercadoPagoService service;
+
+    @BeforeEach
+    void setUp() {
+        signatureValidator = new MercadoPagoSignatureValidator();
+        service = spy(new MercadoPagoService(
+                mpProperties, signatureValidator, transaccionRepository,
+                pedidoRepository, suscripcionRepository, eventPublisher));
+    }
+
+    @Test
+    void firmaInvalida_lanza401() {
+        when(mpProperties.getWebhookSecret()).thenReturn("un-secreto");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.procesarNotificacion("123", "ts=1,v1=fake", "req-1"));
+        assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
+    }
+
+    @Test
+    void pagoApprovedNuevoPedido_marcaPagadoYEmiteEvento() throws Exception {
+        String paymentId = "99";
+        String secret = "s";
+        String reqId = "r1";
+        String sig = firmar(paymentId, reqId, "100", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(99L, "approved", "approved", "PEDIDO_42", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        when(transaccionRepository.findByPaymentId("99")).thenReturn(Optional.empty());
+        when(transaccionRepository.save(any(MercadoPagoTransaccion.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        Pedido pedido = new Pedido();
+        pedido.setIdPedido(42);
+        pedido.setPagado(false);
+        when(pedidoRepository.findById(42)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.procesarNotificacion(paymentId, "ts=100,v1=" + sig, reqId);
+
+        assertTrue(pedido.isPagado());
+        assertEquals(MetodoPago.MERCADO_PAGO, pedido.getMetodoPagoPrincipal());
+        verify(eventPublisher).publishEvent(any(PedidoWebActualizadoEvent.class));
+    }
+
+    @Test
+    void pagoDuplicadoMismoStatus_esIdempotente() throws Exception {
+        String paymentId = "99";
+        String secret = "s";
+        String reqId = "r1";
+        String sig = firmar(paymentId, reqId, "100", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(99L, "approved", "approved", "PEDIDO_42", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        MercadoPagoTransaccion existente = new MercadoPagoTransaccion();
+        existente.setPaymentId("99");
+        existente.setStatus("approved");
+        when(transaccionRepository.findByPaymentId("99")).thenReturn(Optional.of(existente));
+
+        service.procesarNotificacion(paymentId, "ts=100,v1=" + sig, reqId);
+
+        verify(transaccionRepository, never()).save(any());
+        verify(pedidoRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(PedidoWebActualizadoEvent.class));
+    }
+
+    @Test
+    void pagoPending_persisteSinTocarPedido() throws Exception {
+        String paymentId = "99";
+        String secret = "s";
+        String reqId = "r1";
+        String sig = firmar(paymentId, reqId, "100", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(99L, "pending", "pending_waiting_payment",
+                "PEDIDO_42", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        when(transaccionRepository.findByPaymentId("99")).thenReturn(Optional.empty());
+        ArgumentCaptor<MercadoPagoTransaccion> cap = ArgumentCaptor.forClass(MercadoPagoTransaccion.class);
+        when(transaccionRepository.save(cap.capture())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.procesarNotificacion(paymentId, "ts=100,v1=" + sig, reqId);
+
+        assertEquals("pending", cap.getValue().getStatus());
+        verify(pedidoRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(PedidoWebActualizadoEvent.class));
+    }
+
+    @Test
+    void pagoRejected_persisteSinTocarPedido() throws Exception {
+        String paymentId = "99";
+        String secret = "s";
+        String reqId = "r1";
+        String sig = firmar(paymentId, reqId, "100", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(99L, "rejected", "cc_rejected_insufficient_amount",
+                "PEDIDO_42", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("99")).thenReturn(Optional.empty());
+        when(transaccionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.procesarNotificacion(paymentId, "ts=100,v1=" + sig, reqId);
+
+        verify(transaccionRepository).save(any(MercadoPagoTransaccion.class));
+        verify(pedidoRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(PedidoWebActualizadoEvent.class));
+    }
+
+    @Test
+    void externalReferenceMalFormado_lanza400() throws Exception {
+        String paymentId = "99";
+        String secret = "s";
+        String reqId = "r1";
+        String sig = firmar(paymentId, reqId, "100", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(99L, "approved", "approved",
+                "ALGO_RARO", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.procesarNotificacion(paymentId, "ts=100,v1=" + sig, reqId));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
+    }
+
+    // --- helpers ---
+
+    private static String firmar(String dataId, String reqId, String ts, String secret) {
+        String payload = "id:" + dataId + ";request-id:" + reqId + ";ts:" + ts + ";";
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(
+                    secret.getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] out = mac.doFinal(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : out) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Crea un {@link Payment} de prueba inyectando por reflexion. El SDK solo expone
+     * getters; para los tests basta con que {@code getId}/{@code getStatus}/etc devuelvan
+     * valores conocidos.
+     */
+    private static Payment payment(Long id, String status, String statusDetail,
+                                   String externalRef, BigDecimal monto) throws Exception {
+        Payment p = new Payment();
+        set(p, "id", id);
+        set(p, "status", status);
+        set(p, "statusDetail", statusDetail);
+        set(p, "externalReference", externalRef);
+        set(p, "transactionAmount", monto);
+        set(p, "currencyId", "MXN");
+        set(p, "dateCreated", OffsetDateTime.now());
+        if ("approved".equals(status)) set(p, "dateApproved", OffsetDateTime.now());
+        return p;
+    }
+
+    private static void set(Object target, String field, Object value) throws Exception {
+        java.lang.reflect.Field f = findField(target.getClass(), field);
+        f.setAccessible(true);
+        f.set(target, value);
+    }
+
+    private static java.lang.reflect.Field findField(Class<?> c, String name) throws Exception {
+        Class<?> cur = c;
+        while (cur != null) {
+            try { return cur.getDeclaredField(name); }
+            catch (NoSuchFieldException e) { cur = cur.getSuperclass(); }
+        }
+        throw new NoSuchFieldException(name);
+    }
+}
