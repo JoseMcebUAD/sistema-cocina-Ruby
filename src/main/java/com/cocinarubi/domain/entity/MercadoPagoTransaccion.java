@@ -64,6 +64,9 @@ public class MercadoPagoTransaccion {
     @Column(name = "monto_neto", precision = 10, scale = 2)
     private BigDecimal montoNeto;
 
+    @Column(name = "monto_comision", precision = 10, scale = 2)
+    private BigDecimal montoComision;
+
     @Column(name = "moneda", length = 3, nullable = false)
     private String moneda;
 

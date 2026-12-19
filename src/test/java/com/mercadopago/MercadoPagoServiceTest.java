@@ -16,6 +16,7 @@ import com.mercadopago.client.preference.PreferenceClient;
 import com.mercadopago.client.preference.PreferenceRequest;
 import com.mercadopago.resources.preference.Preference;
 import com.mercadopago.resources.payment.Payment;
+import com.mercadopago.resources.payment.PaymentFeeDetail;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -302,6 +303,72 @@ class MercadoPagoServiceTest {
     }
 
     @Test
+    void netAmountNulo_calculaNetoDesdeFeeSeller() throws Exception {
+        String paymentId = "55";
+        String secret = "s";
+        String reqId = "r5";
+        String sig = firmar(paymentId, reqId, "500", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        // Simula sandbox: getNetAmount() = null, pero feeDetails tiene la comision del vendedor
+        var fees = java.util.List.of(
+                feeDetail("seller", new BigDecimal("3.60")),
+                feeDetail("buyer", new BigDecimal("0.00"))   // buyer fee no se descuenta del vendedor
+        );
+        Payment payment = payment(55L, "approved", "approved", "PEDIDO_30",
+                new BigDecimal("100.00"), null, fees);
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        when(transaccionRepository.findByPaymentId("55")).thenReturn(Optional.empty());
+        ArgumentCaptor<MercadoPagoTransaccion> capTxn = ArgumentCaptor.forClass(MercadoPagoTransaccion.class);
+        when(transaccionPersistidor.guardar(capTxn.capture())).thenReturn(true);
+
+        Pedido pedido = new Pedido();
+        pedido.setIdPedido(30);
+        pedido.setPagado(false);
+        when(pedidoRepository.findById(30)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.procesarNotificacion(paymentId, "ts=500,v1=" + sig, reqId);
+
+        MercadoPagoTransaccion txn = capTxn.getValue();
+        assertEquals(new BigDecimal("3.60"), txn.getMontoComision());
+        assertEquals(new BigDecimal("96.40"), txn.getMontoNeto());
+    }
+
+    @Test
+    void comisionYNetoSeGuardanJuntos() throws Exception {
+        String paymentId = "56";
+        String secret = "s";
+        String reqId = "r6";
+        String sig = firmar(paymentId, reqId, "600", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        // Simula pago real: getNetAmount() viene del SDK y coincide con transaction - fee
+        var fees = java.util.List.of(feeDetail("seller", new BigDecimal("2.90")));
+        Payment payment = payment(56L, "approved", "approved", "PEDIDO_31",
+                new BigDecimal("100.00"), new BigDecimal("97.10"), fees);
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        when(transaccionRepository.findByPaymentId("56")).thenReturn(Optional.empty());
+        ArgumentCaptor<MercadoPagoTransaccion> capTxn = ArgumentCaptor.forClass(MercadoPagoTransaccion.class);
+        when(transaccionPersistidor.guardar(capTxn.capture())).thenReturn(true);
+
+        Pedido pedido = new Pedido();
+        pedido.setIdPedido(31);
+        pedido.setPagado(false);
+        when(pedidoRepository.findById(31)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
+
+        MercadoPagoTransaccion txn = capTxn.getValue();
+        // Cuando getNetAmount() viene del SDK se usa ese valor directamente
+        assertEquals(new BigDecimal("97.10"), txn.getMontoNeto());
+        assertEquals(new BigDecimal("2.90"), txn.getMontoComision());
+    }
+
+    @Test
     void crearPreferencePedido_installmentsUno() throws Exception {
         com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
         pedido.setIdPedido(7);
@@ -379,6 +446,13 @@ class MercadoPagoServiceTest {
     private static Payment payment(Long id, String status, String statusDetail,
                                    String externalRef, BigDecimal monto,
                                    BigDecimal netAmount) throws Exception {
+        return payment(id, status, statusDetail, externalRef, monto, netAmount, null);
+    }
+
+    private static Payment payment(Long id, String status, String statusDetail,
+                                   String externalRef, BigDecimal monto,
+                                   BigDecimal netAmount,
+                                   java.util.List<PaymentFeeDetail> fees) throws Exception {
         Payment p = new Payment();
         set(p, "id", id);
         set(p, "status", status);
@@ -386,10 +460,18 @@ class MercadoPagoServiceTest {
         set(p, "externalReference", externalRef);
         set(p, "transactionAmount", monto);
         set(p, "netAmount", netAmount);
+        set(p, "feeDetails", fees);
         set(p, "currencyId", "MXN");
         set(p, "dateCreated", OffsetDateTime.now());
         if ("approved".equals(status)) set(p, "dateApproved", OffsetDateTime.now());
         return p;
+    }
+
+    private static PaymentFeeDetail feeDetail(String feePayer, BigDecimal amount) throws Exception {
+        PaymentFeeDetail f = new PaymentFeeDetail();
+        set(f, "feePayer", feePayer);
+        set(f, "amount", amount);
+        return f;
     }
 
     private static void set(Object target, String field, Object value) throws Exception {

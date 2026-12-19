@@ -208,6 +208,7 @@ public class PedidoMapper {
                         dto.setEstadoPagoMercadoPago(txn.getStatus());
                         dto.setFechaPagoMercadoPago(txn.getFechaAprobacion());
                         dto.setMontoNetoMp(txn.getMontoNeto());
+                        dto.setMontoComisionMp(txn.getMontoComision());
                     });
         }
         if (!pedido.getOfertasPedido().isEmpty()) {

@@ -21,6 +21,7 @@ import com.mercadopago.client.preference.PreferenceRequest;
 import com.mercadopago.exceptions.MPApiException;
 import com.mercadopago.exceptions.MPException;
 import com.mercadopago.resources.payment.Payment;
+import com.mercadopago.resources.payment.PaymentFeeDetail;
 import com.mercadopago.resources.preference.Preference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -254,8 +255,15 @@ public class MercadoPagoService {
         txn.setStatus(payment.getStatus());
         txn.setStatusDetail(payment.getStatusDetail());
         txn.setMonto(payment.getTransactionAmount());
-        // getNetAmount(): monto neto acreditado en cuenta tras comision MP; null en estados no aprobados
-        txn.setMontoNeto(payment.getNetAmount());
+        BigDecimal comision = calcularComisionVendedor(payment);
+        txn.setMontoComision(comision.compareTo(BigDecimal.ZERO) > 0 ? comision : null);
+        // getNetAmount() puede ser null en sandbox o en métodos de pago no liquidados aun;
+        // se calcula como fallback desde fee_details para garantizar que siempre quede guardado.
+        BigDecimal neto = payment.getNetAmount();
+        if (neto == null && payment.getTransactionAmount() != null) {
+            neto = payment.getTransactionAmount().subtract(comision);
+        }
+        txn.setMontoNeto(neto);
         txn.setMoneda(payment.getCurrencyId() != null ? payment.getCurrencyId() : "MXN");
         txn.setPayerEmail(payment.getPayer() != null ? payment.getPayer().getEmail() : null);
         txn.setFechaCreacion(toLocalDateTime(payment.getDateCreated()));
@@ -331,6 +339,19 @@ public class MercadoPagoService {
             throw new BusinessException(
                     "External reference mal formado: " + externalReference, HttpStatus.BAD_REQUEST);
         }
+    }
+
+    /**
+     * Suma las comisiones que paga el vendedor segun fee_details del pago.
+     * fee_payer="seller" identifica los cargos que descuenta MP de la liquidacion.
+     */
+    private BigDecimal calcularComisionVendedor(Payment payment) {
+        List<PaymentFeeDetail> fees = payment.getFeeDetails();
+        if (fees == null || fees.isEmpty()) return BigDecimal.ZERO;
+        return fees.stream()
+                .filter(f -> "seller".equals(f.getFeePayer()) && f.getAmount() != null)
+                .map(PaymentFeeDetail::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private LocalDateTime toLocalDateTime(OffsetDateTime odt) {

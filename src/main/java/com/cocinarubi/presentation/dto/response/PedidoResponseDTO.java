@@ -47,11 +47,16 @@ public class PedidoResponseDTO {
      */
     private LocalDateTime fechaPagoMercadoPago;
     /**
-     * Monto neto acreditado en cuenta tras comisión MP (net_amount del SDK).
+     * Monto neto acreditado en cuenta tras comisión MP.
      * {@code null} para pedidos que no usan MERCADO_PAGO, en estados no aprobados,
      * o para pagos registrados antes de esta versión.
      */
     private BigDecimal montoNetoMp;
+    /**
+     * Comisión cobrada por MP al vendedor (suma de fee_details con fee_payer=seller).
+     * {@code null} si el pago no tiene fee_details o no usa MERCADO_PAGO.
+     */
+    private BigDecimal montoComisionMp;
     /**
      * Nuevo {@code initPoint} generado al editar un pedido MP no pagado (CA7). Presente
      * solo en la respuesta de {@code PUT /web/pedidos/{id}}; {@code null} en todos los
@@ -163,6 +168,9 @@ public class PedidoResponseDTO {
 
     public BigDecimal getMontoNetoMp() { return montoNetoMp; }
     public void setMontoNetoMp(BigDecimal montoNetoMp) { this.montoNetoMp = montoNetoMp; }
+
+    public BigDecimal getMontoComisionMp() { return montoComisionMp; }
+    public void setMontoComisionMp(BigDecimal montoComisionMp) { this.montoComisionMp = montoComisionMp; }
 
     public String getNuevoInitPointMP() { return nuevoInitPointMP; }
     public void setNuevoInitPointMP(String nuevoInitPointMP) { this.nuevoInitPointMP = nuevoInitPointMP; }
