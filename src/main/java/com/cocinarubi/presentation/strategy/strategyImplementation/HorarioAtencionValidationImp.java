@@ -26,27 +26,28 @@ public class HorarioAtencionValidationImp implements ValidationStrategy<Object> 
 
     @Override
     public void validarPost(Object entidad) {
-        ZonedDateTime ahora = ZonedDateTime.now(Constants.ZONA_MERIDA);
-        DayOfWeek dia = ahora.getDayOfWeek();
-        LocalTime hora = ahora.toLocalTime();
-
-        if (dia == DayOfWeek.SUNDAY) {
-            throw new BusinessException(MENSAJE_FUERA_DE_HORARIO, HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
-        }
-
-        boolean enDesayuno = !hora.isBefore(DESAYUNO_INICIO) && hora.isBefore(DESAYUNO_CIERRE);
-
-        if (dia == DayOfWeek.SATURDAY) {
-            if (!enDesayuno) {
-                throw new BusinessException(MENSAJE_FUERA_DE_HORARIO, HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
-            }
-            return;
-        }
-
-        boolean enComidas = !hora.isBefore(COMIDAS_INICIO) && hora.isBefore(COMIDAS_CIERRE);
-
-        if (!enDesayuno && !enComidas) {
-            throw new BusinessException(MENSAJE_FUERA_DE_HORARIO, HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
-        }
+        // TODO: validación de horario desactivada temporalmente para pruebas — reactivar antes de producción
+//        ZonedDateTime ahora = ZonedDateTime.now(Constants.ZONA_MERIDA);
+//        DayOfWeek dia = ahora.getDayOfWeek();
+//        LocalTime hora = ahora.toLocalTime();
+//
+//        if (dia == DayOfWeek.SUNDAY) {
+//            throw new BusinessException(MENSAJE_FUERA_DE_HORARIO, HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
+//        }
+//
+//        boolean enDesayuno = !hora.isBefore(DESAYUNO_INICIO) && hora.isBefore(DESAYUNO_CIERRE);
+//
+//        if (dia == DayOfWeek.SATURDAY) {
+//            if (!enDesayuno) {
+//                throw new BusinessException(MENSAJE_FUERA_DE_HORARIO, HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
+//            }
+//            return;
+//        }
+//
+//        boolean enComidas = !hora.isBefore(COMIDAS_INICIO) && hora.isBefore(COMIDAS_CIERRE);
+//
+//        if (!enDesayuno && !enComidas) {
+//            throw new BusinessException(MENSAJE_FUERA_DE_HORARIO, HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
+//        }
     }
 }
