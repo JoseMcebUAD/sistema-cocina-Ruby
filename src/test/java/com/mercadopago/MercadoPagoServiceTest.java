@@ -31,6 +31,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -80,11 +81,13 @@ class MercadoPagoServiceTest {
         String sig = firmar(paymentId, reqId, "100", secret);
         when(mpProperties.getWebhookSecret()).thenReturn(secret);
 
-        Payment payment = payment(99L, "approved", "approved", "PEDIDO_42", new BigDecimal("150.00"));
+        Payment payment = payment(99L, "approved", "approved", "PEDIDO_42",
+                new BigDecimal("150.00"), new BigDecimal("145.60"));
         doReturn(payment).when(service).findPayment(paymentId);
 
         when(transaccionRepository.findByPaymentId("99")).thenReturn(Optional.empty());
-        when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
+        ArgumentCaptor<MercadoPagoTransaccion> capTxn = ArgumentCaptor.forClass(MercadoPagoTransaccion.class);
+        when(transaccionPersistidor.guardar(capTxn.capture())).thenReturn(true);
 
         Pedido pedido = new Pedido();
         pedido.setIdPedido(42);
@@ -97,6 +100,59 @@ class MercadoPagoServiceTest {
         assertTrue(pedido.isPagado());
         assertEquals(MetodoPago.MERCADO_PAGO, pedido.getMetodoPagoPrincipal());
         verify(eventPublisher).publishEvent(any(PedidoWebActualizadoEvent.class));
+        assertEquals(new BigDecimal("145.60"), capTxn.getValue().getMontoNeto());
+    }
+
+    @Test
+    void pagoApproved_montoNetoSeGuardaEnTransaccion() throws Exception {
+        String paymentId = "77";
+        String secret = "s";
+        String reqId = "r2";
+        String sig = firmar(paymentId, reqId, "200", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        BigDecimal neto = new BigDecimal("97.30");
+        Payment payment = payment(77L, "approved", "approved", "PEDIDO_10",
+                new BigDecimal("100.00"), neto);
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        when(transaccionRepository.findByPaymentId("77")).thenReturn(Optional.empty());
+        ArgumentCaptor<MercadoPagoTransaccion> capTxn = ArgumentCaptor.forClass(MercadoPagoTransaccion.class);
+        when(transaccionPersistidor.guardar(capTxn.capture())).thenReturn(true);
+
+        Pedido pedido = new Pedido();
+        pedido.setIdPedido(10);
+        pedido.setPagado(false);
+        when(pedidoRepository.findById(10)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.procesarNotificacion(paymentId, "ts=200,v1=" + sig, reqId);
+
+        assertEquals(neto, capTxn.getValue().getMontoNeto());
+        assertEquals(new BigDecimal("100.00"), capTxn.getValue().getMonto());
+    }
+
+    @Test
+    void pagoPending_montoNetoPuedeSerNull() throws Exception {
+        String paymentId = "88";
+        String secret = "s";
+        String reqId = "r3";
+        String sig = firmar(paymentId, reqId, "300", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        // MP no calcula el neto hasta la aprobacion; getNetAmount() devuelve null en pending
+        Payment payment = payment(88L, "pending", "pending_waiting_payment", "PEDIDO_20",
+                new BigDecimal("80.00"), null);
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        when(transaccionRepository.findByPaymentId("88")).thenReturn(Optional.empty());
+        ArgumentCaptor<MercadoPagoTransaccion> capTxn = ArgumentCaptor.forClass(MercadoPagoTransaccion.class);
+        when(transaccionPersistidor.guardar(capTxn.capture())).thenReturn(true);
+
+        service.procesarNotificacion(paymentId, "ts=300,v1=" + sig, reqId);
+
+        assertNull(capTxn.getValue().getMontoNeto());
+        assertEquals("pending", capTxn.getValue().getStatus());
     }
 
     @Test
@@ -314,12 +370,19 @@ class MercadoPagoServiceTest {
      */
     private static Payment payment(Long id, String status, String statusDetail,
                                    String externalRef, BigDecimal monto) throws Exception {
+        return payment(id, status, statusDetail, externalRef, monto, null);
+    }
+
+    private static Payment payment(Long id, String status, String statusDetail,
+                                   String externalRef, BigDecimal monto,
+                                   BigDecimal netAmount) throws Exception {
         Payment p = new Payment();
         set(p, "id", id);
         set(p, "status", status);
         set(p, "statusDetail", statusDetail);
         set(p, "externalReference", externalRef);
         set(p, "transactionAmount", monto);
+        set(p, "netAmount", netAmount);
         set(p, "currencyId", "MXN");
         set(p, "dateCreated", OffsetDateTime.now());
         if ("approved".equals(status)) set(p, "dateApproved", OffsetDateTime.now());

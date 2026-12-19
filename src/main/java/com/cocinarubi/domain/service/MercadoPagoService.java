@@ -254,6 +254,8 @@ public class MercadoPagoService {
         txn.setStatus(payment.getStatus());
         txn.setStatusDetail(payment.getStatusDetail());
         txn.setMonto(payment.getTransactionAmount());
+        // getNetAmount(): monto neto acreditado en cuenta tras comision MP; null en estados no aprobados
+        txn.setMontoNeto(payment.getNetAmount());
         txn.setMoneda(payment.getCurrencyId() != null ? payment.getCurrencyId() : "MXN");
         txn.setPayerEmail(payment.getPayer() != null ? payment.getPayer().getEmail() : null);
         txn.setFechaCreacion(toLocalDateTime(payment.getDateCreated()));
