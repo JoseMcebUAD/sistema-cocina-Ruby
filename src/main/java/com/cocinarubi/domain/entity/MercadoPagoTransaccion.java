@@ -77,6 +77,6 @@ public class MercadoPagoTransaccion {
     private LocalDateTime fechaRegistro;
 
     @Lob
-    @Column(name = "raw_notification", columnDefinition = "JSON")
+    @Column(name = "raw_notification", columnDefinition = "LONGTEXT")
     private String rawNotification;
 }
