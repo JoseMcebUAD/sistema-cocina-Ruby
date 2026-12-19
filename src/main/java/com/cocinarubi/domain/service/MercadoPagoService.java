@@ -25,7 +25,6 @@ import com.mercadopago.resources.preference.Preference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +57,7 @@ public class MercadoPagoService {
     private final MercadoPagoProperties mpProperties;
     private final MercadoPagoSignatureValidator signatureValidator;
     private final MercadoPagoTransaccionRepository transaccionRepository;
+    private final MercadoPagoTransaccionPersistidor transaccionPersistidor;
     private final PedidoRepository pedidoRepository;
     private final SuscripcionSemanalRepository suscripcionRepository;
     private final ApplicationEventPublisher eventPublisher;
@@ -65,12 +65,14 @@ public class MercadoPagoService {
     public MercadoPagoService(MercadoPagoProperties mpProperties,
                               MercadoPagoSignatureValidator signatureValidator,
                               MercadoPagoTransaccionRepository transaccionRepository,
+                              MercadoPagoTransaccionPersistidor transaccionPersistidor,
                               PedidoRepository pedidoRepository,
                               SuscripcionSemanalRepository suscripcionRepository,
                               ApplicationEventPublisher eventPublisher) {
         this.mpProperties = mpProperties;
         this.signatureValidator = signatureValidator;
         this.transaccionRepository = transaccionRepository;
+        this.transaccionPersistidor = transaccionPersistidor;
         this.pedidoRepository = pedidoRepository;
         this.suscripcionRepository = suscripcionRepository;
         this.eventPublisher = eventPublisher;
@@ -257,14 +259,10 @@ public class MercadoPagoService {
         txn.setFechaCreacion(toLocalDateTime(payment.getDateCreated()));
         txn.setFechaAprobacion(toLocalDateTime(payment.getDateApproved()));
         txn.setRawNotification(payment.toString());
-        try {
-            transaccionRepository.save(txn);
-        } catch (DataIntegrityViolationException e) {
-            // Race: dos webhooks concurrentes con el mismo payment_id entraron antes del commit
-            // del primero; el UNIQUE constraint rechaza al segundo. Respondemos 200 (idempotente)
-            // porque el primer webhook ya aplico (o esta aplicando) los efectos.
-            log.info("MercadoPago webhook: race con UNIQUE payment_id={} status={}, ignorado",
-                    payment.getId(), payment.getStatus());
+        // transaccionPersistidor: REQUIRES_NEW para aislar el DataIntegrityViolationException
+        // del UNIQUE(payment_id) de esta transaccion padre; si el save falla, solo se revierte
+        // la transaccion interna y esta puede continuar respondiendo 200 idempotente.
+        if (!transaccionPersistidor.guardar(txn)) {
             return;
         }
 

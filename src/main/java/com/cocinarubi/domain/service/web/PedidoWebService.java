@@ -439,6 +439,20 @@ public class PedidoWebService extends PedidoService {
         return null;
     }
 
+    /**
+     * Devuelve el detalle de un pedido verificando que pertenezca al cliente autenticado.
+     * Usado por {@code GET /web/pedidos/{id}} para el polling de pago MercadoPago.
+     */
+    @Transactional(readOnly = true)
+    public PedidoResponseDTO findByIdParaCliente(int id, String uuidCliente) {
+        Pedido pedido = pedidoRepository.findById(id)
+                .orElseThrow(() -> new BusinessException("Pedido no encontrado", HttpStatus.NOT_FOUND));
+        if (!uuidCliente.equals(pedido.getUuidCliente())) {
+            throw new BusinessException("No tienes permiso para ver este pedido", HttpStatus.FORBIDDEN);
+        }
+        return findById(id);
+    }
+
     /** Verifica que el pedido pertenezca al cliente autenticado antes de permitir la modificación. */
     private void verificarOwnership(int id, String uuidAutenticado) {
         Pedido pedido = pedidoRepository.findById(id)

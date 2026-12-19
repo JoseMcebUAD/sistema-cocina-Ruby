@@ -191,6 +191,16 @@ public class ClienteWebController {
                         pedidoWebService.save(dto)));
     }
 
+    // Detalle de un pedido del cliente autenticado; usado para el polling de pago MercadoPago
+    @GetMapping("/pedidos/{id}")
+    public ResponseEntity<ApiResponse<PedidoResponseDTO>> getPedido(
+            @PathVariable int id,
+            HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        return ResponseEntity.ok(ApiResponse.exito(200, "Pedido obtenido correctamente",
+                pedidoWebService.findByIdParaCliente(id, autenticado.getUuidCliente())));
+    }
+
     // Actualiza los datos de un pedido existente identificado por su ID
     @PutMapping("/pedidos/{id}")
     public ResponseEntity<ApiResponse<PedidoResponseDTO>> actualizarPedido(
