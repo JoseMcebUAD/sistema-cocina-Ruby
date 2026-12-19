@@ -8,6 +8,7 @@ import com.cocinarubi.dao.SuscripcionSemanalRepository;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.service.MercadoPagoService;
+import com.cocinarubi.domain.service.MercadoPagoTransaccionPersistidor;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.util.MercadoPagoSignatureValidator;
@@ -46,6 +47,7 @@ class MercadoPagoServiceTest {
     @Mock private MercadoPagoProperties mpProperties;
     @Mock private PreferenceClient mockPreferenceClient;
     @Mock private MercadoPagoTransaccionRepository transaccionRepository;
+    @Mock private MercadoPagoTransaccionPersistidor transaccionPersistidor;
     @Mock private PedidoRepository pedidoRepository;
     @Mock private SuscripcionSemanalRepository suscripcionRepository;
     @Mock private ApplicationEventPublisher eventPublisher;
@@ -58,6 +60,7 @@ class MercadoPagoServiceTest {
         signatureValidator = new MercadoPagoSignatureValidator();
         service = spy(new MercadoPagoService(
                 mpProperties, signatureValidator, transaccionRepository,
+                transaccionPersistidor,
                 pedidoRepository, suscripcionRepository, eventPublisher));
     }
 
@@ -81,8 +84,7 @@ class MercadoPagoServiceTest {
         doReturn(payment).when(service).findPayment(paymentId);
 
         when(transaccionRepository.findByPaymentId("99")).thenReturn(Optional.empty());
-        when(transaccionRepository.save(any(MercadoPagoTransaccion.class)))
-                .thenAnswer(inv -> inv.getArgument(0));
+        when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
 
         Pedido pedido = new Pedido();
         pedido.setIdPedido(42);
@@ -115,7 +117,7 @@ class MercadoPagoServiceTest {
 
         service.procesarNotificacion(paymentId, "ts=100,v1=" + sig, reqId);
 
-        verify(transaccionRepository, never()).save(any());
+        verify(transaccionPersistidor, never()).guardar(any());
         verify(pedidoRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any(PedidoWebActualizadoEvent.class));
     }
@@ -134,7 +136,7 @@ class MercadoPagoServiceTest {
 
         when(transaccionRepository.findByPaymentId("99")).thenReturn(Optional.empty());
         ArgumentCaptor<MercadoPagoTransaccion> cap = ArgumentCaptor.forClass(MercadoPagoTransaccion.class);
-        when(transaccionRepository.save(cap.capture())).thenAnswer(inv -> inv.getArgument(0));
+        when(transaccionPersistidor.guardar(cap.capture())).thenReturn(true);
 
         service.procesarNotificacion(paymentId, "ts=100,v1=" + sig, reqId);
 
@@ -155,11 +157,11 @@ class MercadoPagoServiceTest {
                 "PEDIDO_42", new BigDecimal("150.00"));
         doReturn(payment).when(service).findPayment(paymentId);
         when(transaccionRepository.findByPaymentId("99")).thenReturn(Optional.empty());
-        when(transaccionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(transaccionPersistidor.guardar(any())).thenReturn(true);
 
         service.procesarNotificacion(paymentId, "ts=100,v1=" + sig, reqId);
 
-        verify(transaccionRepository).save(any(MercadoPagoTransaccion.class));
+        verify(transaccionPersistidor).guardar(any(MercadoPagoTransaccion.class));
         verify(pedidoRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any(PedidoWebActualizadoEvent.class));
     }
@@ -180,7 +182,7 @@ class MercadoPagoServiceTest {
         existente.setPaymentId("99");
         existente.setStatus("pending");
         when(transaccionRepository.findByPaymentId("99")).thenReturn(Optional.of(existente));
-        when(transaccionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(transaccionPersistidor.guardar(any())).thenReturn(true);
 
         com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
         pedido.setIdPedido(42);
