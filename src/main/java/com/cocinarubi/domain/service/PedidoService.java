@@ -71,7 +71,7 @@ public class PedidoService {
 
     @Transactional(readOnly = true)
     public List<PedidoResponseDTO> findAll() {
-        return pedidoRepository.findAll().stream()
+        return pedidoRepository.findAllParaCocina().stream()
                 .map(pedidoMapper::toResponseDTO)
                 .collect(Collectors.toList());
     }

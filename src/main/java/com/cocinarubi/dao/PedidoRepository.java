@@ -20,6 +20,21 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
     @Query("SELECT p FROM Pedido p ORDER BY p.fechaExpedicionPedido DESC")
     List<Pedido> findAll();
 
+    /**
+     * Lista de pedidos para la vista de cocina de la app mobile.
+     * Excluye pedidos de MERCADO_PAGO con {@code pagado = false}: el pedido se crea
+     * antes de redirigir al checkout de MP, por lo que puede existir sin pago confirmado.
+     * La cocina los ve recién cuando el webhook de MP marca {@code pagado = true} y
+     * {@code PedidoWebActualizadoEvent} refresca la lista via STOMP.
+     */
+    @Query("""
+            SELECT p FROM Pedido p
+            WHERE NOT (p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
+                       AND p.pagado = false)
+            ORDER BY p.fechaExpedicionPedido DESC
+            """)
+    List<Pedido> findAllParaCocina();
+
     /*SOCKETS */
 
     /**
