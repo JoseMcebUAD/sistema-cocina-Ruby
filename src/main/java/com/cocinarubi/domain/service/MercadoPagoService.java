@@ -16,6 +16,7 @@ import com.cocinarubi.util.MercadoPagoSignatureValidator;
 import com.mercadopago.client.preference.PreferenceBackUrlsRequest;
 import com.mercadopago.client.preference.PreferenceClient;
 import com.mercadopago.client.preference.PreferenceItemRequest;
+import com.mercadopago.client.preference.PreferencePaymentMethodsRequest;
 import com.mercadopago.client.preference.PreferenceRequest;
 import com.mercadopago.exceptions.MPApiException;
 import com.mercadopago.exceptions.MPException;
@@ -110,8 +111,9 @@ public class MercadoPagoService {
         }
 
         String externalReference = EXTERNAL_REF_PEDIDO + pedido.getIdPedido();
-        String titulo = "Pedido Cocina Rubi #" + pedido.getIdPedido();
-        return crearPreference(externalReference, titulo, monto);
+        String titulo = "Cocina Rubí – Pedido #" + pedido.getIdPedido();
+        String descripcion = "Pago de orden de alimentos a domicilio";
+        return crearPreference(externalReference, titulo, descripcion, monto);
     }
 
     /**
@@ -129,18 +131,26 @@ public class MercadoPagoService {
         }
 
         String externalReference = EXTERNAL_REF_SUSCRIPCION + suscripcion.getIdSuscripcionSemanal();
-        String titulo = "Suscripcion semanal Cocina Rubi #" + suscripcion.getIdSuscripcionSemanal();
-        return crearPreference(externalReference, titulo, monto);
+        String titulo = "Cocina Rubí – Suscripción Semanal #" + suscripcion.getIdSuscripcionSemanal();
+        String descripcion = "Suscripción semanal de alimentos";
+        return crearPreference(externalReference, titulo, descripcion, monto);
     }
 
     private MercadoPagoPreferenceResponseDTO crearPreference(String externalReference,
                                                              String titulo,
+                                                             String descripcion,
                                                              BigDecimal monto) {
         PreferenceItemRequest item = PreferenceItemRequest.builder()
                 .title(titulo)
+                .description(descripcion)
                 .quantity(1)
                 .currencyId("MXN")
                 .unitPrice(monto)
+                .build();
+
+        // Forzar pago en una sola exhibicion; sin opciones de meses
+        PreferencePaymentMethodsRequest paymentMethods = PreferencePaymentMethodsRequest.builder()
+                .installments(1)
                 .build();
 
         String backUrlBase = mpProperties.getBackUrlBase();
@@ -156,6 +166,7 @@ public class MercadoPagoService {
 
         PreferenceRequest.PreferenceRequestBuilder prefBuilder = PreferenceRequest.builder()
                 .items(List.of(item))
+                .paymentMethods(paymentMethods)
                 .externalReference(externalReference)
                 .expires(true)
                 .expirationDateTo(OffsetDateTime.now(ZoneId.of("America/Merida")).plusMinutes(30));
