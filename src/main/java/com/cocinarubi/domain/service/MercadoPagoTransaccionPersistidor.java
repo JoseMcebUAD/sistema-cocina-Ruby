@@ -43,7 +43,12 @@ public class MercadoPagoTransaccionPersistidor {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean guardar(MercadoPagoTransaccion txn) {
         try {
-            repository.save(txn);
+            // saveAndFlush fuerza el INSERT/UPDATE dentro del try-catch.
+            // Con save() el flush ocurre al commit (fuera del try) y la
+            // DataIntegrityViolationException no se atrapa, dejando la
+            // transaccion REQUIRES_NEW rollback-only y propagando
+            // UnexpectedRollbackException al metodo padre.
+            repository.saveAndFlush(txn);
             return true;
         } catch (DataIntegrityViolationException e) {
             log.info("MercadoPago webhook: race con UNIQUE payment_id={} status={}, ignorado",
