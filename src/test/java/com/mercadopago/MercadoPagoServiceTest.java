@@ -223,22 +223,24 @@ class MercadoPagoServiceTest {
     }
 
     @Test
-    void pagoPendingLuegoApproved_aplicaAprobacion() throws Exception {
+    void pagoPendingLuegoApproved_aplicaAprobacionYActualizaMontoNeto() throws Exception {
         String paymentId = "99";
         String secret = "s";
         String reqId = "r1";
         String sig = firmar(paymentId, reqId, "100", secret);
         when(mpProperties.getWebhookSecret()).thenReturn(secret);
 
+        BigDecimal neto = new BigDecimal("145.60");
         Payment payment = payment(99L, "approved", "approved",
-                "PEDIDO_42", new BigDecimal("150.00"));
+                "PEDIDO_42", new BigDecimal("150.00"), neto);
         doReturn(payment).when(service).findPayment(paymentId);
 
         MercadoPagoTransaccion existente = new MercadoPagoTransaccion();
         existente.setPaymentId("99");
         existente.setStatus("pending");
         when(transaccionRepository.findByPaymentId("99")).thenReturn(Optional.of(existente));
-        when(transaccionPersistidor.guardar(any())).thenReturn(true);
+        ArgumentCaptor<MercadoPagoTransaccion> capTxn = ArgumentCaptor.forClass(MercadoPagoTransaccion.class);
+        when(transaccionPersistidor.guardar(capTxn.capture())).thenReturn(true);
 
         com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
         pedido.setIdPedido(42);
@@ -250,6 +252,7 @@ class MercadoPagoServiceTest {
 
         assertTrue(pedido.isPagado());
         verify(eventPublisher).publishEvent(any(PedidoWebActualizadoEvent.class));
+        assertEquals(neto, capTxn.getValue().getMontoNeto());
     }
 
     @Test

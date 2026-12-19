@@ -17,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -95,5 +96,34 @@ public class PedidoMapperTest {
 
         assertNull(dto.getEstadoPagoMercadoPago());
         assertNull(dto.getFechaPagoMercadoPago());
+    }
+
+    @Test
+    @DisplayName("toResponseDTO - pedido MP con transacción aprobada propaga montoNetoMp al DTO")
+    public void toResponseDTO_conTransaccionMPAprobada_exponeMontoNeto() {
+        BigDecimal neto = new BigDecimal("145.60");
+        MercadoPagoTransaccion txn = MercadoPagoTransaccion.builder()
+                .status("approved")
+                .fechaAprobacion(LocalDateTime.of(2025, 6, 10, 14, 30))
+                .montoNeto(neto)
+                .build();
+        when(pedido.getMetodoPagoPrincipal()).thenReturn(MetodoPago.MERCADO_PAGO);
+        when(transaccionRepository.findTopByTipoEntidadAndEntidadIdOrderByFechaRegistroDesc(
+                TipoEntidad.PEDIDO, (long) ID_PEDIDO))
+                .thenReturn(Optional.of(txn));
+
+        PedidoResponseDTO dto = pedidoMapper.toResponseDTO(pedido);
+
+        assertEquals(neto, dto.getMontoNetoMp());
+    }
+
+    @Test
+    @DisplayName("toResponseDTO - pedido no-MP deja montoNetoMp null sin consultar la tabla MP")
+    public void toResponseDTO_pedidoNoMP_montoNetoMpNulo() {
+        when(pedido.getMetodoPagoPrincipal()).thenReturn(MetodoPago.EFECTIVO);
+
+        PedidoResponseDTO dto = pedidoMapper.toResponseDTO(pedido);
+
+        assertNull(dto.getMontoNetoMp());
     }
 }
