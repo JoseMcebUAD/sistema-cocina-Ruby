@@ -162,13 +162,45 @@ public class PedidoServiceTest {
     @Test
     @DisplayName("findAll - Debe retornar la lista de pedidos registrados")
     public void findAll() {
-        when(pedidoRepository.findAll()).thenReturn(List.of(PEDIDO_PREPARED));
+        when(pedidoRepository.findAllParaCocina()).thenReturn(List.of(PEDIDO_PREPARED));
 
         List<PedidoResponseDTO> result = pedidoService.findAll();
 
         assertEquals(1, result.size());
         assertEquals(MetodoPago.EFECTIVO, result.get(0).getMetodoPagoPrincipal());
         System.out.println("[OK] findAll retornó " + result.size() + " pedido(s): metodoPago=" + result.get(0).getMetodoPagoPrincipal());
+    }
+
+    @Test
+    @DisplayName("findAll - excluye pedidos MERCADO_PAGO sin pagar (filtro de cocina)")
+    void findAll_excluye_mercadoPagoSinPagar() {
+        when(pedidoRepository.findAllParaCocina()).thenReturn(List.of());
+
+        List<PedidoResponseDTO> result = pedidoService.findAll();
+
+        assertTrue(result.isEmpty());
+        System.out.println("[OK] findAll retornó lista vacía cuando findAllParaCocina filtra pedidos MP sin pagar");
+    }
+
+    @Test
+    @DisplayName("findAll - incluye pedido MERCADO_PAGO con pagado=true")
+    void findAll_incluye_mercadoPagoPagado() {
+        Pedido pedidoMPPagado = Pedido.builder()
+                .idPedido(18)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .tipoPedido(TipoPedido.PICK_UP)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .precioFinalOrden(new BigDecimal("118.00"))
+                .pagado(true)
+                .impreso(false)
+                .build();
+        when(pedidoRepository.findAllParaCocina()).thenReturn(List.of(pedidoMPPagado));
+
+        List<PedidoResponseDTO> result = pedidoService.findAll();
+
+        assertEquals(1, result.size());
+        assertEquals(MetodoPago.MERCADO_PAGO, result.get(0).getMetodoPagoPrincipal());
+        System.out.println("[OK] findAll incluyó pedido MERCADO_PAGO con pagado=true");
     }
 
     @Test

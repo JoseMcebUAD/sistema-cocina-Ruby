@@ -11,6 +11,9 @@ import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.util.MercadoPagoSignatureValidator;
+import com.mercadopago.client.preference.PreferenceClient;
+import com.mercadopago.client.preference.PreferenceRequest;
+import com.mercadopago.resources.preference.Preference;
 import com.mercadopago.resources.payment.Payment;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,10 +29,12 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -39,6 +44,7 @@ import static org.mockito.Mockito.when;
 class MercadoPagoServiceTest {
 
     @Mock private MercadoPagoProperties mpProperties;
+    @Mock private PreferenceClient mockPreferenceClient;
     @Mock private MercadoPagoTransaccionRepository transaccionRepository;
     @Mock private PedidoRepository pedidoRepository;
     @Mock private SuscripcionSemanalRepository suscripcionRepository;
@@ -232,6 +238,54 @@ class MercadoPagoServiceTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.procesarNotificacion(paymentId, "ts=100,v1=" + sig, reqId));
         assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferencePedido_installmentsUno() throws Exception {
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(7);
+        pedido.setPrecioFinalOrden(new BigDecimal("118.00"));
+
+        Preference mockPref = mock(Preference.class);
+        when(mockPref.getId()).thenReturn("pref-7");
+        when(mockPref.getInitPoint()).thenReturn("https://mp.com/init");
+        when(mockPref.getSandboxInitPoint()).thenReturn("https://sandbox.mp.com/init");
+
+        doReturn(mockPreferenceClient).when(service).newPreferenceClient();
+        ArgumentCaptor<PreferenceRequest> captor = ArgumentCaptor.forClass(PreferenceRequest.class);
+        when(mockPreferenceClient.create(captor.capture())).thenReturn(mockPref);
+        when(mpProperties.getBackUrlBase()).thenReturn("");
+        when(mpProperties.getNotificationUrl()).thenReturn("");
+
+        service.crearPreferencePedido(pedido);
+
+        PreferenceRequest req = captor.getValue();
+        assertEquals(1, req.getPaymentMethods().getInstallments());
+    }
+
+    @Test
+    void crearPreferencePedido_tituloConAcentoYDescripcionNoNula() throws Exception {
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(7);
+        pedido.setPrecioFinalOrden(new BigDecimal("118.00"));
+
+        Preference mockPref = mock(Preference.class);
+        when(mockPref.getId()).thenReturn("pref-7");
+        when(mockPref.getInitPoint()).thenReturn("https://mp.com/init");
+        when(mockPref.getSandboxInitPoint()).thenReturn("https://sandbox.mp.com/init");
+
+        doReturn(mockPreferenceClient).when(service).newPreferenceClient();
+        ArgumentCaptor<PreferenceRequest> captor = ArgumentCaptor.forClass(PreferenceRequest.class);
+        when(mockPreferenceClient.create(captor.capture())).thenReturn(mockPref);
+        when(mpProperties.getBackUrlBase()).thenReturn("");
+        when(mpProperties.getNotificationUrl()).thenReturn("");
+
+        service.crearPreferencePedido(pedido);
+
+        PreferenceRequest req = captor.getValue();
+        String titulo = req.getItems().get(0).getTitle();
+        assertTrue(titulo.contains("Rubí"), "El titulo debe contener acento: " + titulo);
+        assertNotNull(req.getItems().get(0).getDescription());
     }
 
     // --- helpers ---
