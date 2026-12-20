@@ -4,6 +4,7 @@ import com.cocinarubi.DBConstants.TamanoPorcion;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -34,6 +35,15 @@ public class ComidaPedidoDTO {
     @JsonProperty("precioDescuento")
     private BigDecimal precioDescuento;
 
+    /**
+     * Indicación del cliente para esta línea («sin queso»). Opcional: la app de
+     * cocina no lo manda y los clientes que no escriben nada tampoco, así que
+     * llega {@code null} y la línea se guarda igual que antes.
+     */
+    @Size(max = 150, message = "La nota de la línea no puede exceder 150 caracteres")
+    @JsonProperty("nota")
+    private String nota;
+
     public ComidaPedidoDTO() {}
 
     public ComidaPedidoDTO(Integer idComida, BigDecimal precioUnitario,
@@ -61,4 +71,7 @@ public class ComidaPedidoDTO {
 
     public BigDecimal getPrecioDescuento() { return precioDescuento; }
     public void setPrecioDescuento(BigDecimal precioDescuento) { this.precioDescuento = precioDescuento; }
+
+    public String getNota() { return nota; }
+    public void setNota(String nota) { this.nota = nota; }
 }

@@ -240,6 +240,7 @@ public class PedidoMapper {
         );
         dto.setDescuento(cp.isDescuento());
         dto.setPrecioDescuento(cp.getPrecioDescuento());
+        dto.setNota(cp.getNota());
         return dto;
     }
 
@@ -268,7 +269,7 @@ public class PedidoMapper {
                                         c.getComplemento().getNombreComplemento(),
                                         c.getCantidad()))
                                 .collect(Collectors.toList());
-        return new ComidaPedidoResponseDTO(
+        ComidaPedidoResponseDTO dto = new ComidaPedidoResponseDTO(
                 cp.getIdComidaPedido(),
                 comida != null ? comida.getIdComida() : null,
                 comida != null ? comida.getNombreComida() : "(eliminado)",
@@ -279,6 +280,8 @@ public class PedidoMapper {
                 complementos,
                 predeterminados
         );
+        dto.setNota(cp.getNota());
+        return dto;
     }
 
     public DesayunoPedidoResponseDTO toDesayunoPedidoDTO(DesayunoPedido dp) {
@@ -292,6 +295,7 @@ public class PedidoMapper {
         );
         dto.setDescuento(dp.isDescuento());
         dto.setPrecioDescuento(dp.getPrecioDescuento());
+        dto.setNota(dp.getNota());
         return dto;
     }
 
@@ -339,6 +343,7 @@ public class PedidoMapper {
         BasicoPedidoResponseDTO dto = new BasicoPedidoResponseDTO(bp.getIdBasicoPedido(), basicoDTO, bp.getPrecioUnitario(), extras);
         dto.setDescuento(bp.isDescuento());
         dto.setPrecioDescuento(bp.getPrecioDescuento());
+        dto.setNota(bp.getNota());
         return dto;
     }
 
@@ -354,6 +359,7 @@ public class PedidoMapper {
         );
         dto.setDescuento(pcp.isDescuento());
         dto.setPrecioDescuento(pcp.getPrecioDescuento());
+        dto.setNota(pcp.getNota());
         return dto;
     }
 

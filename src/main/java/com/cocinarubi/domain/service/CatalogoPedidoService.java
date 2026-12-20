@@ -167,6 +167,7 @@ public class CatalogoPedidoService {
                     .descuento(descuento)
                     .precioDescuento(precioDescuento)
                     .tamanoPorcion(linea.getTamanoPorcion())
+                    .nota(normalizarNota(linea.getNota()))
                     .build();
             agregarComplementosConLimite(item, linea.getComplementos(), comida.getLimiteComplemento());
             pedido.addComidaPedido(item);
@@ -302,6 +303,7 @@ public class CatalogoPedidoService {
                     .precio(precio)
                     .descuento(descuento)
                     .precioDescuento(precioDescuento)
+                    .nota(normalizarNota(linea.getNota()))
                     .build());
         }
     }
@@ -333,6 +335,7 @@ public class CatalogoPedidoService {
                     .precioUnitario(precioUnitario)
                     .descuento(descuento)
                     .precioDescuento(precioDescuento)
+                    .nota(normalizarNota(linea.getNota()))
                     .build();
             for (BasicoPedidoExtraDTO extraDto : linea.getExtras()) {
                 Complemento c = complementoService.findById(extraDto.getIdComplemento());
@@ -374,6 +377,7 @@ public class CatalogoPedidoService {
                     .descuento(descuento)
                     .precioDescuento(precioDescuento)
                     .cantidad(linea.getCantidad().byteValue())
+                    .nota(normalizarNota(linea.getNota()))
                     .build());
         }
     }
@@ -413,6 +417,7 @@ public class CatalogoPedidoService {
                     .descuento(descuento)
                     .precioDescuento(precioDescuento)
                     .cantidad(linea.getCantidad())
+                    .nota(normalizarNota(linea.getNota()))
                     .build());
         }
     }
@@ -584,5 +589,19 @@ public class CatalogoPedidoService {
                 .pedido(pedido)
                 .nombreCliente(nombreCliente)
                 .build());
+    }
+
+    /**
+     * Deja la nota lista para guardar: sin espacios sobrantes y {@code null}
+     * cuando no dice nada.
+     *
+     * <p>El formulario del carrito manda cadena vacía si el cliente abrió el
+     * campo y no escribió. Sin esto se guardaría ese vacío y el ticket
+     * imprimiría una línea de nota en blanco bajo el platillo.</p>
+     */
+    private String normalizarNota(String nota) {
+        if (nota == null) return null;
+        String limpia = nota.trim();
+        return limpia.isEmpty() ? null : limpia;
     }
 }

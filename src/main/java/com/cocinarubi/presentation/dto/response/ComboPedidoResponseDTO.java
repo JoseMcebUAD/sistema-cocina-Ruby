@@ -13,6 +13,13 @@ public class ComboPedidoResponseDTO {
     // Nombres de los productos incluidos en el combo al momento de imprimir el ticket
     private List<String> nombresProductos;
 
+    /**
+     * Nota del cliente para esta línea, o {@code null} si no escribió ninguna.
+     * Deliberadamente fuera del constructor: añadirla ahí obligaría a tocar
+     * todas las llamadas existentes, y el mapper la asigna por setter.
+     */
+    private String nota;
+
     public ComboPedidoResponseDTO() {}
 
     public ComboPedidoResponseDTO(int idComboPedido, int idCombo, String descripcion,
@@ -52,4 +59,7 @@ public class ComboPedidoResponseDTO {
 
     public BigDecimal getPrecioDescuento() { return precioDescuento; }
     public void setPrecioDescuento(BigDecimal precioDescuento) { this.precioDescuento = precioDescuento; }
+
+    public String getNota() { return nota; }
+    public void setNota(String nota) { this.nota = nota; }
 }

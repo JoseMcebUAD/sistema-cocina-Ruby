@@ -17,6 +17,13 @@ public class ComidaPedidoResponseDTO {
     private List<ComplementoResponseDTO> complementos;
     private List<ComplementoPredeterminadoComidaResponseDTO> complementosPredeterminados;
 
+    /**
+     * Nota del cliente para esta línea, o {@code null} si no escribió ninguna.
+     * Deliberadamente fuera del constructor: añadirla ahí obligaría a tocar
+     * todas las llamadas existentes, y el mapper la asigna por setter.
+     */
+    private String nota;
+
     public ComidaPedidoResponseDTO() {}
 
     public ComidaPedidoResponseDTO(int idComidaPedido, Integer idComida, String nombreComida,
@@ -61,4 +68,7 @@ public class ComidaPedidoResponseDTO {
 
     public List<ComplementoPredeterminadoComidaResponseDTO> getComplementosPredeterminados() { return complementosPredeterminados; }
     public void setComplementosPredeterminados(List<ComplementoPredeterminadoComidaResponseDTO> complementosPredeterminados) { this.complementosPredeterminados = complementosPredeterminados; }
+
+    public String getNota() { return nota; }
+    public void setNota(String nota) { this.nota = nota; }
 }

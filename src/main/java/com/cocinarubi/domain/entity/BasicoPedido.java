@@ -56,6 +56,15 @@ public class BasicoPedido {
     @Column(name = "precio_descuento")
     private BigDecimal precioDescuento;
 
+    /**
+     * Indicación del cliente para esta línea en concreto («sin queso»),
+     * distinta del {@code comentario} del pedido, que habla de la entrega.
+     * {@code null} cuando no escribió nada: la app de cocina no manda el campo
+     * y los pedidos anteriores a la columna tampoco lo tienen.
+     */
+    @Column(name = "nota", length = 150)
+    private String nota;
+
     @Builder.Default
     @OneToMany(mappedBy = "basicoPedido", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<BasicoPedidoExtra> extras = new ArrayList<>();

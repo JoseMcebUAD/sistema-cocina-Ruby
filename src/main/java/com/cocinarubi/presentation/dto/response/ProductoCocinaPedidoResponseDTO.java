@@ -10,6 +10,13 @@ public class ProductoCocinaPedidoResponseDTO {
     private BigDecimal precioUnitario;
     private int cantidad;
 
+    /**
+     * Nota del cliente para esta línea, o {@code null} si no escribió ninguna.
+     * Deliberadamente fuera del constructor: añadirla ahí obligaría a tocar
+     * todas las llamadas existentes, y el mapper la asigna por setter.
+     */
+    private String nota;
+
     public ProductoCocinaPedidoResponseDTO() {}
 
     public ProductoCocinaPedidoResponseDTO(int idProductoCocinaPedido, Integer idProductoCocina,
@@ -44,4 +51,7 @@ public class ProductoCocinaPedidoResponseDTO {
 
     public BigDecimal getPrecioDescuento() { return precioDescuento; }
     public void setPrecioDescuento(BigDecimal precioDescuento) { this.precioDescuento = precioDescuento; }
+
+    public String getNota() { return nota; }
+    public void setNota(String nota) { this.nota = nota; }
 }

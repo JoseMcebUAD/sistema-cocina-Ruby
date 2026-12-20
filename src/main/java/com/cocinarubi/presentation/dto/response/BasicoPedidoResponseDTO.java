@@ -10,6 +10,13 @@ public class BasicoPedidoResponseDTO {
     private BigDecimal precioUnitario;
     private List<BasicoPedidoExtraResponseDTO> extras;
 
+    /**
+     * Nota del cliente para esta línea, o {@code null} si no escribió ninguna.
+     * Deliberadamente fuera del constructor: añadirla ahí obligaría a tocar
+     * todas las llamadas existentes, y el mapper la asigna por setter.
+     */
+    private String nota;
+
     public BasicoPedidoResponseDTO() {}
 
     public BasicoPedidoResponseDTO(int idBasicoPedido, BasicoResponseDTO basico,
@@ -40,4 +47,7 @@ public class BasicoPedidoResponseDTO {
 
     public BigDecimal getPrecioDescuento() { return precioDescuento; }
     public void setPrecioDescuento(BigDecimal precioDescuento) { this.precioDescuento = precioDescuento; }
+
+    public String getNota() { return nota; }
+    public void setNota(String nota) { this.nota = nota; }
 }

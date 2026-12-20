@@ -136,5 +136,20 @@ public class FormatearReciboPedidoService extends FormatearReciboService {
 
         return lineas;
     }
+
+    /**
+     * Líneas de la nota que el cliente escribió para una línea del pedido.
+     *
+     * <p>Va prefijada con {@code >>} y envuelta al ancho del papel: la cocina
+     * tiene que distinguirla de un complemento de un vistazo, porque un
+     * complemento se sirve y una nota se obedece («sin queso», «alérgico a los
+     * camarones»). Lista vacía cuando la línea no lleva nota, que es el caso
+     * de todo lo que manda la app de cocina y de los pedidos anteriores a la
+     * columna.</p>
+     */
+    public List<String> formatearNota(String nota, int anchoEfectivo) {
+        if (nota == null || nota.isBlank()) return List.of();
+        return dividirTexto(">> " + nota.trim(), anchoEfectivo);
+    }
 }
 

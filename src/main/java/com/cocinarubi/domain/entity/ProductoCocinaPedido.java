@@ -57,4 +57,13 @@ public class ProductoCocinaPedido {
 
     @Column(name = "precio_descuento", precision = 7, scale = 2)
     private BigDecimal precioDescuento;
+
+    /**
+     * Indicación del cliente para esta línea en concreto («sin queso»),
+     * distinta del {@code comentario} del pedido, que habla de la entrega.
+     * {@code null} cuando no escribió nada: la app de cocina no manda el campo
+     * y los pedidos anteriores a la columna tampoco lo tienen.
+     */
+    @Column(name = "nota", length = 150)
+    private String nota;
 }

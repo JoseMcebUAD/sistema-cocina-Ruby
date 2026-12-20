@@ -107,6 +107,9 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
                 if (linea.isEmpty()) escpos.feed(1);
                 else escpos.writeLF(subtitleStyle, linea);
             }
+            for (String linea : formatter.formatearNota(comida.getNota(), anchoEfectivo)) {
+                escpos.writeLF(subtitleStyle, linea);
+            }
             if (i < comidas.size() - 1) {
                 escpos.writeLF("----");
             }
@@ -122,6 +125,9 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
             for (String linea : formatter.formatearDetalleOrden(d.getNombreDesayuno(), precio, anchoEfectivo)) {
                 escpos.writeLF(subtitleStyle, linea);
             }
+            for (String linea : formatter.formatearNota(d.getNota(), anchoEfectivo)) {
+                escpos.writeLF(subtitleStyle, linea);
+            }
         }
     }
 
@@ -134,6 +140,9 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
                 if (linea.isEmpty()) escpos.feed(1);
                 else escpos.writeLF(subtitleStyle,linea);
             }
+            for (String linea : formatter.formatearNota(b.getNota(), anchoEfectivo)) {
+                escpos.writeLF(subtitleStyle, linea);
+            }
         }
     }
 
@@ -145,6 +154,9 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
             String precio = FORMATO_PRECIO.format(
                     precioEfectivo.multiply(java.math.BigDecimal.valueOf(p.getCantidad())));
             for (String linea : formatter.formatearDetalleOrden(descripcion, precio, anchoEfectivo)) {
+                escpos.writeLF(subtitleStyle, linea);
+            }
+            for (String linea : formatter.formatearNota(p.getNota(), anchoEfectivo)) {
                 escpos.writeLF(subtitleStyle, linea);
             }
         }
@@ -161,6 +173,9 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
             for (String linea : formatter.formatComboBlock(p, precio, anchoEfectivo)) {
                 if (linea.isEmpty()) escpos.feed(1);
                 else escpos.writeLF(subtitleStyle, linea);
+            }
+            for (String linea : formatter.formatearNota(p.getNota(), anchoEfectivo)) {
+                escpos.writeLF(subtitleStyle, linea);
             }
         }
     }
