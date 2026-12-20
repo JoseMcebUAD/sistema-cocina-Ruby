@@ -206,6 +206,7 @@ public class SecurityConfig {
                             "/inventarioComida/**",
                             "/menu-digital/**",
                             "/oferta/**",
+                            "/paquete-template/**",
                             "/suscripcion-semanal/**",
                             "/pago-repartidor/**",
                             "/pedido/**",

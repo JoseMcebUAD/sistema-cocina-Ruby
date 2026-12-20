@@ -29,6 +29,7 @@ public class PaqueteTemplateRestTest {
     @Autowired private TestRestTemplate restTemplate;
 
     private HttpHeaders authHeaders;
+    private HttpHeaders cocinaHeaders;
     private final ObjectMapper mapper = new ObjectMapper();
 
     private int createdId;
@@ -41,9 +42,18 @@ public class PaqueteTemplateRestTest {
         authHeaders.setBearerAuth(jwtService.generarToken(jefa));
         authHeaders.setContentType(MediaType.APPLICATION_JSON);
 
-        // Busca una comida existente para armar la línea.
+        // CARD-20: /paquete-template quedó abierta a los dos roles del panel,
+        // porque la tarjeta "Paquetes" de mobile no filtra por rol.
+        UserDetails cocina = usuarioDetailsService.loadUserByUsername("ana");
+        cocinaHeaders = new HttpHeaders();
+        cocinaHeaders.setBearerAuth(jwtService.generarToken(cocina));
+        cocinaHeaders.setContentType(MediaType.APPLICATION_JSON);
+
+        // Busca una comida existente para armar la línea. Se usa /comida/todos
+        // porque GET /comida devuelve una Page (data es un objeto con content),
+        // y aquí hace falta la lista plana.
         ResponseEntity<String> resp = this.restTemplate.exchange(
-                "/comida", HttpMethod.GET, new HttpEntity<>(authHeaders), String.class);
+                "/comida/todos", HttpMethod.GET, new HttpEntity<>(authHeaders), String.class);
         JsonNode data = mapper.readTree(resp.getBody()).get("data");
         if (data != null && data.isArray() && !data.isEmpty()) {
             idComidaDisponible = data.get(0).get("idComida").asInt();
@@ -181,5 +191,18 @@ public class PaqueteTemplateRestTest {
 
         assertEquals(HttpStatus.NO_CONTENT, response.getStatusCode());
         System.out.println("[OK] delete id=" + createdId);
+    }
+
+    @Test
+    @Order(7)
+    @DisplayName("GET /paquete-template - COCINA también tiene acceso (CARD-20)")
+    public void findAllComoCocina() throws Exception {
+        ResponseEntity<String> response = this.restTemplate.exchange(
+                "/paquete-template", HttpMethod.GET, new HttpEntity<>(cocinaHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertTrue(data.isArray());
+        System.out.println("[OK] COCINA " + response.getStatusCode() + " | paquetes=" + data.size());
     }
 }
