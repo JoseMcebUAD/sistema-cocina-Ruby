@@ -92,6 +92,25 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
             @Param("limite") LocalDateTime limite);
 
     /**
+     * Pedidos MercadoPago abandonados: creados hace más de N horas, nunca
+     * confirmados ni pagados, listos para limpieza automática. Alimenta a
+     * {@code MercadoPagoAbandonadosScheduler}.
+     *
+     * <p>El filtro combinado garantiza que SOLO se eliminan registros
+     * efectivamente huérfanos: MP ya expiró la preference a los 30 min y los
+     * webhooks de confirmación reintentan por horas; 5h de margen deja fuera
+     * cualquier pago aprobado tardíamente que aún esté en viaje.</p>
+     */
+    @Query("""
+            SELECT p FROM Pedido p
+            WHERE p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
+              AND p.pagado = false
+              AND p.confirmadoCocinaEn IS NULL
+              AND p.fechaExpedicionPedido <= :limite
+            """)
+    List<Pedido> findMercadoPagoAbandonados(@Param("limite") LocalDateTime limite);
+
+    /**
      * Marca el pedido como impreso solo si aún no lo estaba (impreso = false).
      * Retorna el número de filas afectadas: 1 si se otorgó el cambio, 0 si ya estaba impreso.
      * El WHERE impreso = false garantiza atomicidad bajo concurrencia sin bloqueos explícitos.
