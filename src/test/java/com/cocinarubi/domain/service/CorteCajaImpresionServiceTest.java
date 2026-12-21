@@ -68,6 +68,54 @@ class CorteCajaImpresionServiceTest {
     }
 
     @Test
+    @DisplayName("calcularTotales - MERCADO_PAGO con montoRecibido: suma el neto en bucket transferencia")
+    void calcularTotales_mercadoPago_conMontoRecibido() {
+        // Precio cobrado al cliente: $200; neto tras comisión de MP: $185.50
+        VistaResumenPedido pedido = pedidoMercadoPago(new BigDecimal("200.00"), new BigDecimal("185.50"));
+
+        BigDecimal[] totales = service.calcularTotales(List.of(pedido));
+
+        assertEquals(new BigDecimal("185.50"), totales[0], "total");
+        assertEquals(BigDecimal.ZERO,          totales[1], "efectivo");
+        assertEquals(new BigDecimal("185.50"), totales[2], "transferencia");
+        assertEquals(BigDecimal.ZERO,          totales[3], "tarjeta");
+        System.out.println("[OK] calcularTotales MP montoRecibido=$185.50 → transferencia=$185.50 (neto)");
+    }
+
+    @Test
+    @DisplayName("calcularTotales - MERCADO_PAGO sin montoRecibido: fallback a precioFinalOrden")
+    void calcularTotales_mercadoPago_sinMontoRecibido() {
+        // Pedido MP aún no aprobado por el webhook: montoRecibido = null
+        VistaResumenPedido pedido = pedidoMercadoPago(new BigDecimal("200.00"), null);
+
+        BigDecimal[] totales = service.calcularTotales(List.of(pedido));
+
+        assertEquals(new BigDecimal("200.00"), totales[0], "total");
+        assertEquals(BigDecimal.ZERO,          totales[1], "efectivo");
+        assertEquals(new BigDecimal("200.00"), totales[2], "transferencia");
+        assertEquals(BigDecimal.ZERO,          totales[3], "tarjeta");
+        System.out.println("[OK] calcularTotales MP sin montoRecibido → fallback a precioFinalOrden=$200");
+    }
+
+    @Test
+    @DisplayName("calcularTotales - mezcla MP aprobado + MP pendiente: cada uno usa su propio monto")
+    void calcularTotales_mercadoPago_mezclaAprobadoYPendiente() {
+        // MP aprobado: precio cobrado $200, neto recibido $185.50
+        VistaResumenPedido aprobado  = pedidoMercadoPago(new BigDecimal("200.00"), new BigDecimal("185.50"));
+        // MP pendiente: precio $150, montoRecibido null → fallback a precio bruto $150
+        VistaResumenPedido pendiente = pedidoMercadoPago(new BigDecimal("150.00"), null);
+
+        BigDecimal[] totales = service.calcularTotales(List.of(aprobado, pendiente));
+
+        // total = $185.50 (neto aprobado) + $150 (bruto pendiente como fallback)
+        assertEquals(new BigDecimal("335.50"), totales[0], "total");
+        assertEquals(BigDecimal.ZERO,          totales[1], "efectivo");
+        assertEquals(new BigDecimal("335.50"), totales[2], "transferencia");
+        assertEquals(BigDecimal.ZERO,          totales[3], "tarjeta");
+        System.out.println("[OK] calcularTotales MP aprobado($185.50) + MP pendiente($150) → total=$335.50");
+    }
+
+    @Test
     @DisplayName("calcularTotales - lista vacía: todos los totales son cero")
     void calcularTotales_sinVentas() {
         BigDecimal[] totales = service.calcularTotales(List.of());
@@ -156,6 +204,18 @@ class CorteCajaImpresionServiceTest {
         setField(v, "pagoClientePrincipal",  null);
         setField(v, "tipoPedido",            TipoPedido.DOMICILIO);
         setField(v, "nombreCliente",         "Cliente Test");
+        return v;
+    }
+
+    private VistaResumenPedido pedidoMercadoPago(BigDecimal precio, BigDecimal montoRecibido) {
+        VistaResumenPedido v = new VistaResumenPedido();
+        setField(v, "precioFinalOrden",     precio);
+        setField(v, "metodoPagoPrincipal",  MetodoPago.MERCADO_PAGO);
+        setField(v, "metodoPagoSecundario", null);
+        setField(v, "pagoClientePrincipal", null);
+        setField(v, "montoRecibido",        montoRecibido);
+        setField(v, "tipoPedido",           TipoPedido.DOMICILIO);
+        setField(v, "nombreCliente",        "Cliente Test MP");
         return v;
     }
 
