@@ -55,8 +55,15 @@ public class PaqueteTemplateRequestDTO {
     @JsonProperty("estatus")
     private Estatus estatus;
 
+    /**
+     * Lista opcional. El paquete NO fija comidas específicas: el cupo de la
+     * suscripción (`comidasPorDia × duracionSemanas`) se consume sobre las
+     * comidas con {@code tipoComida = FIJA}, porción media y estatus
+     * {@code DISPONIBLE} del menú vigente del día. El campo se conserva por
+     * compatibilidad con el snapshot existente y por si una campaña puntual
+     * decide restringir a un set — queda vacío por defecto.
+     */
     @Valid
-    @NotEmpty(message = "Debe enviar al menos una comida en 'comidas'")
     @JsonProperty("comidas")
     private List<PaqueteTemplateLineaRequestDTO> comidas = new ArrayList<>();
 

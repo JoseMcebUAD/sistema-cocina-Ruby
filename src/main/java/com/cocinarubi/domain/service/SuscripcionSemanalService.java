@@ -45,6 +45,17 @@ import java.util.stream.Collectors;
  *       HU03 agregará la validación "no acumulable" y HU05 el requisito de
  *       cliente registrado.</li>
  * </ul>
+ *
+ * <p><b>Modelo de elegibilidad (CARD-110 · HU109 CA8):</b>
+ * el paquete no define un set de comidas a priori. El cupo se consume contra
+ * las comidas del menú vigente del día que cumplan:
+ * {@code tipoComida = FIJA} + porción media (es decir, con {@code precioMedia}
+ * no nulo) + {@code estatus = DISPONIBLE}. El snapshot de
+ * {@code SuscripcionSemanalComida} queda vacío cuando el template se
+ * registró sin líneas (que es el caso canónico v1) y se mantiene como
+ * contrato para futuras campañas que decidan restringir a un sub-set.
+ * Cualquier flujo que consuma cupo debe filtrar por esos tres criterios al
+ * leer el catálogo del día, nunca contra el snapshot.</p>
  */
 @Service
 public class SuscripcionSemanalService {
