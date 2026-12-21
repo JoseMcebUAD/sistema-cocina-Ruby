@@ -20,13 +20,24 @@ SET monto_recibido = precio_final_orden
 WHERE metodo_pago_principal != 'MERCADO_PAGO'
    OR metodo_pago_principal IS NULL;
 
--- Backfill 2: pedidos MP aprobados — usar monto_neto de la transacción más reciente aprobada
+-- Backfill 2: pedidos MP aprobados — usar monto_neto de la transacción más reciente aprobada.
+-- La subquery filtra por MAX(fecha_registro) para garantizar determinismo cuando un pedido
+-- tiene más de una fila 'approved' en mercadopago_transaccion (reintento de webhook, etc.).
 UPDATE pedido p
-         INNER JOIN (SELECT entidad_id,
-                            COALESCE(monto_neto, (SELECT precio_final_orden FROM pedido WHERE id_pedido = entidad_id)) AS monto_calculado
-                     FROM mercadopago_transaccion
-                     WHERE tipo_entidad = 'PEDIDO'
-                       AND status = 'approved') AS mp ON mp.entidad_id = p.id_pedido
+         INNER JOIN (SELECT mt1.entidad_id,
+                            COALESCE(mt1.monto_neto,
+                                     (SELECT precio_final_orden FROM pedido WHERE id_pedido = mt1.entidad_id)
+                            ) AS monto_calculado
+                     FROM mercadopago_transaccion mt1
+                     WHERE mt1.tipo_entidad = 'PEDIDO'
+                       AND mt1.status = 'approved'
+                       AND mt1.fecha_registro = (
+                           SELECT MAX(t2.fecha_registro)
+                           FROM mercadopago_transaccion t2
+                           WHERE t2.entidad_id = mt1.entidad_id
+                             AND t2.tipo_entidad = 'PEDIDO'
+                             AND t2.status = 'approved'
+                       )) AS mp ON mp.entidad_id = p.id_pedido
 SET p.monto_recibido = mp.monto_calculado
 WHERE p.metodo_pago_principal = 'MERCADO_PAGO'
   AND p.pagado = 1;
