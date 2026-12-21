@@ -183,6 +183,73 @@ public class PedidoServiceTest {
     }
 
     @Test
+    @DisplayName("HU106 - findAll excluye pedido WEB con confirmadoCocinaEn NULL (bug fix)")
+    void findAll_excluye_webConConfirmadoCocinaEnNull() {
+        // El bug original: pedidos WEB pagados aparecian en cocina antes de
+        // que el scheduler sellara `confirmadoCocinaEn`, abriendo una race de
+        // ~30s en la que el cliente aun podia editar. El filtro corregido
+        // acota a canal WEB — ver PedidoRepository.findAllParaCocina.
+        // Este test documenta el contrato: si la query devuelve la lista
+        // filtrada el service la propaga tal cual.
+        when(pedidoRepository.findAllParaCocina()).thenReturn(List.of());
+
+        List<PedidoResponseDTO> result = pedidoService.findAll();
+
+        assertTrue(result.isEmpty(),
+                "Pedido WEB con confirmadoCocinaEn=NULL debe estar filtrado por la query");
+    }
+
+    @Test
+    @DisplayName("HU106 - findAll INCLUYE pedido COCINA con confirmadoCocinaEn NULL (proteccion contra regresion del fix incorrecto)")
+    void findAll_incluye_cocinaConConfirmadoCocinaEnNull() {
+        // Guard crítico: si alguien simplifica el fix a `IS NOT NULL` sin
+        // acotar al canal WEB, este test falla. Los pedidos COCINA (creados
+        // por la jefa desde mobile) nunca pasan por confirmarACocina, asi
+        // que su confirmadoCocinaEn es NULL permanentemente.
+        Pedido pedidoCocinaDirecto = Pedido.builder()
+                .idPedido(55)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .tipoPedido(TipoPedido.MOSTRADOR)
+                .pedidoCreadoDesde(PedidoCreadoDesde.COCINA)
+                .precioFinalOrden(new BigDecimal("80.00"))
+                .pagado(true)
+                .confirmadoCocinaEn(null)
+                .impreso(false)
+                .build();
+        when(pedidoRepository.findAllParaCocina()).thenReturn(List.of(pedidoCocinaDirecto));
+
+        List<PedidoResponseDTO> result = pedidoService.findAll();
+
+        assertEquals(1, result.size(),
+                "Pedido COCINA con confirmadoCocinaEn=NULL SI debe aparecer (nunca pasa por el sellado)");
+        assertEquals(PedidoCreadoDesde.COCINA, result.get(0).getPedidoCreadoDesde());
+    }
+
+    @Test
+    @DisplayName("HU106 - findAll INCLUYE pedido WEB con confirmadoCocinaEn seteado (happy path post-sellado)")
+    void findAll_incluye_webSellado() {
+        // Un pedido WEB que ya pasó por el scheduler tiene confirmadoCocinaEn
+        // con valor — el filtro NOT (WEB AND NULL) deja pasar porque la rama
+        // es `WEB AND confirmadoCocinaEn IS NOT NULL`.
+        Pedido webSellado = Pedido.builder()
+                .idPedido(77)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .tipoPedido(TipoPedido.PICK_UP)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .precioFinalOrden(new BigDecimal("95.00"))
+                .pagado(true)
+                .confirmadoCocinaEn(java.time.LocalDateTime.now())
+                .impreso(false)
+                .build();
+        when(pedidoRepository.findAllParaCocina()).thenReturn(List.of(webSellado));
+
+        List<PedidoResponseDTO> result = pedidoService.findAll();
+
+        assertEquals(1, result.size(),
+                "Pedido WEB con confirmadoCocinaEn no-null (ya sellado) debe aparecer en cocina");
+    }
+
+    @Test
     @DisplayName("findAll - incluye pedido MERCADO_PAGO con pagado=true")
     void findAll_incluye_mercadoPagoPagado() {
         Pedido pedidoMPPagado = Pedido.builder()

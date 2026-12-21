@@ -22,15 +22,34 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
 
     /**
      * Lista de pedidos para la vista de cocina de la app mobile.
-     * Excluye pedidos de MERCADO_PAGO con {@code pagado = false}: el pedido se crea
-     * antes de redirigir al checkout de MP, por lo que puede existir sin pago confirmado.
-     * La cocina los ve recién cuando el webhook de MP marca {@code pagado = true} y
-     * {@code PedidoWebActualizadoEvent} refresca la lista via STOMP.
+     *
+     * <p>Aplica dos filtros, cada uno respondiendo a un edge distinto:</p>
+     * <ul>
+     *   <li><b>MP sin pagar</b>: el pedido WEB con {@code MERCADO_PAGO} se crea
+     *       antes del redirect a Checkout Pro, por lo que existe sin pago. La
+     *       cocina lo ve recién cuando el webhook marca {@code pagado = true}.</li>
+     *   <li><b>WEB en ventana de edición</b> (HU106 / card 106): los pedidos
+     *       WEB con {@code confirmadoCocinaEn IS NULL} todavía están dentro de
+     *       los 3 min de prórroga y el cliente puede editarlos. Hasta que el
+     *       scheduler los selle no deben aparecer en cocina — evita la race
+     *       entre aprobación MP y cierre de ventana (~30s).</li>
+     * </ul>
+     *
+     * <p><b>Scope del filtro de ventana</b>: el {@code NOT (WEB AND NULL)} está
+     * acotado al canal WEB intencionalmente. Los pedidos del canal COCINA
+     * (creados por la jefa desde mobile) nunca pasan por
+     * {@code PedidoWebService.confirmarACocina}, por lo que su
+     * {@code confirmadoCocinaEn} queda NULL permanentemente; aplicar el filtro
+     * sin acotar los ocultaría todos y la jefa no podría ver sus propios
+     * pedidos. NO simplificar a {@code confirmadoCocinaEn IS NOT NULL} sin
+     * repensar el flujo completo.</p>
      */
     @Query("""
             SELECT p FROM Pedido p
             WHERE NOT (p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
                        AND p.pagado = false)
+              AND NOT (p.pedidoCreadoDesde = com.cocinarubi.DBConstants.PedidoCreadoDesde.WEB
+                       AND p.confirmadoCocinaEn IS NULL)
             ORDER BY p.fechaExpedicionPedido DESC
             """)
     List<Pedido> findAllParaCocina();
