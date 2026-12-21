@@ -443,6 +443,45 @@ public class PedidoWebServiceTest {
     }
 
     @Test
+    @DisplayName("HU34 - update MP pagado cambiando idRuta del domicilio lanza 422 solo-comentario")
+    public void update_mpPagado_cambiaIdRutaDomicilio_lanza422() {
+        // Edge crítico: un pedido DOMICILIO MP pagado que intenta cambiar de
+        // ruta (ej. de "Centro" a "General" para bajar la tarifa) debe ser
+        // rechazado por el guard — esta rama está en `cambioDomicilio()`.
+        com.cocinarubi.domain.entity.Ruta rutaOriginal = new com.cocinarubi.domain.entity.Ruta();
+        rutaOriginal.setIdRuta(7);
+        com.cocinarubi.domain.entity.PedidoDomicilio domPersistido =
+                new com.cocinarubi.domain.entity.PedidoDomicilio();
+        domPersistido.setRuta(rutaOriginal);
+
+        Pedido mpPagadoDomicilio = Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente(UUID_CLIENTE)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .metodoPagoSecundario(null)
+                .tipoPedido(TipoPedido.DOMICILIO)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .pagado(true)
+                .confirmadoCocinaEn(null)
+                .precioFinalOrden(new BigDecimal("180.00"))
+                .pedidoDomicilio(domPersistido)
+                .build();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(mpPagadoDomicilio));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.MERCADO_PAGO, null);
+        dto.setTipoPedido(TipoPedido.DOMICILIO);
+        com.cocinarubi.presentation.dto.request.PedidoDomicilioDTO domDto =
+                new com.cocinarubi.presentation.dto.request.PedidoDomicilioDTO();
+        domDto.setIdRuta(99); // ruta distinta a la persistida
+        dto.setDomicilio(domDto);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.update(ID_PEDIDO, dto));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+        assertEquals(MSG_GUARD_SOLO_COMENTARIO, ex.getMessage());
+    }
+
+    @Test
     @DisplayName("HU34 - update EFECTIVO pagado edita libremente (solo MP activa el guard)")
     public void update_efectivoPagado_editaLibremente_alcanzaHorario() {
         Pedido efectivoPagado = Pedido.builder()
