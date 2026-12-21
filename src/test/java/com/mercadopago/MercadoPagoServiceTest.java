@@ -329,11 +329,14 @@ class MercadoPagoServiceTest {
 
         service.procesarNotificacion(paymentId, "ts=800,v1=" + sig, reqId);
 
-        ArgumentCaptor<PedidoAutoImpresionJefaEvent> capEvento =
-                ArgumentCaptor.forClass(PedidoAutoImpresionJefaEvent.class);
-        verify(eventPublisher).publishEvent(capEvento.capture());
-        assertEquals(200, capEvento.getValue().getIdPedido(),
-                "HU105: el evento debe llevar el idPedido del pedido aprobado");
+        // publishEvent se invoca DOS veces en el path approved:
+        //   1) PedidoWebActualizadoEvent — refresco de dashboard mobile
+        //   2) PedidoAutoImpresionJefaEvent — HU105
+        // argThat filtra por tipo para contar solo las de HU105 y evitar el
+        // "wanted 1 but was 2" que da ArgumentCaptor.capture() sin filtro.
+        verify(eventPublisher).publishEvent(org.mockito.ArgumentMatchers.argThat(
+                e -> e instanceof PedidoAutoImpresionJefaEvent
+                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == 200));
     }
 
     @Test
