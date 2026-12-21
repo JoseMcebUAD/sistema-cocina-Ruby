@@ -69,8 +69,15 @@ public class ClienteSessionFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    /** Prioriza la cookie {@code session_token} (HttpOnly) sobre el header {@code Authorization: Bearer}. */
-    private String extraerToken(HttpServletRequest request) {
+    /**
+     * Prioriza la cookie {@code session_token} (HttpOnly) sobre el header {@code Authorization: Bearer}.
+     *
+     * <p>Es {@code public static} porque {@code POST /web/cuenta/logout} necesita exactamente
+     * la misma regla para saber qué token invalidar. Duplicarla era arriesgado: si una
+     * versión aceptara {@code Bearer} y la otra no, el logout dejaría vivo el token de quien
+     * se autentica por cabecera.
+     */
+    public static String extraerToken(HttpServletRequest request) {
         if (request.getCookies() != null) {
             String desdeCookie = Arrays.stream(request.getCookies())
                     .filter(c -> SESSION_COOKIE.equals(c.getName()))

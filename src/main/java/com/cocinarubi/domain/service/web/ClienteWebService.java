@@ -335,6 +335,29 @@ public class ClienteWebService implements IClienteWebService {
     }
 
     /**
+     * Invalida el token de sesión del cliente web.
+     *
+     * <p>Idempotente a propósito: el logout del front puede llegar sin cookie —por ejemplo
+     * si el token ya venció— y eso no es un error que haya que reportarle al cliente.
+     */
+    @Override
+    @Transactional
+    public void logout(String tokenPlano) {
+        if (tokenPlano == null || tokenPlano.isBlank()) return;
+
+        clienteRepository.findBySessionTokenHash(HashUtils.sha256Hex(tokenPlano))
+                .ifPresent(cliente -> {
+                    // Se vence la fecha en vez de borrar el hash: `session_token_hash` es
+                    // NOT NULL y UNIQUE, y `ClienteSessionFilter` ya rechaza todo token cuya
+                    // `token_expiracion` quede en el pasado. Además `sesion()` emite uno nuevo
+                    // justo cuando encuentra el anterior vencido, así que el invitado sigue
+                    // pidiendo con el mismo `uuid_cliente` y no pierde su historial.
+                    cliente.setTokenExpiracion(LocalDateTime.now().minusSeconds(1));
+                    clienteRepository.save(cliente);
+                });
+    }
+
+    /**
      * Solicita recuperación de contraseña.
      * Responde siempre sin revelar si el correo existe (CA5).
      * El envío de email es un stub hasta que se configure la infraestructura de mail.

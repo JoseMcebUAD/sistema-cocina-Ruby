@@ -52,4 +52,13 @@ public interface IClienteWebService {
      * El envío real de email es un stub hasta que se configure la infraestructura de mail.
      */
     void solicitarRecuperacion(String correo);
+
+    /**
+     * Invalida el token de sesión del cliente web.
+     *
+     * <p>Idempotente: un token nulo, en blanco o desconocido no hace nada y no es un error.
+     *
+     * @param tokenPlano el token tal como viaja en la cookie; en BD solo vive su hash
+     */
+    void logout(String tokenPlano);
 }

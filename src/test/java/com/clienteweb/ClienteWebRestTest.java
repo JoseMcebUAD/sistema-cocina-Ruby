@@ -652,4 +652,116 @@ public class ClienteWebRestTest {
                 "Un carrito por encima del tope debe dar 400, no 500. Body: " + response.getBody());
         System.out.println("[OK] carrito gigante → 400");
     }
+
+    @Test
+    @Order(22)
+    @DisplayName("POST /web/cuenta/logout - El token deja de servir despues de cerrar sesion (CARD-101)")
+    public void logout_invalidaElTokenEnElServidor() throws Exception {
+        // Sesion y cuenta propias: este test vence su token a proposito y no debe
+        // arrastrar al `sessionToken` compartido que usan los tests anteriores.
+        String uuidPropio = UUID.randomUUID().toString();
+        String correoPropio = "logout." + System.currentTimeMillis() + "@test.local";
+
+        String sesionJson = """
+                {
+                  "uuidCliente": "%s",
+                  "userAgent": "Mozilla/5.0 Test logout",
+                  "screenWidth": 1920,
+                  "screenHeight": 1080,
+                  "timezone": "America/Merida",
+                  "language": "es-MX",
+                  "colorDepth": 24,
+                  "ipAddress": "127.0.0.1"
+                }
+                """.formatted(uuidPropio);
+        ResponseEntity<String> sesionResp = restTemplate.exchange(
+                "/web/sesion", HttpMethod.POST, new HttpEntity<>(sesionJson, emptyHeaders), String.class);
+        assertEquals(HttpStatus.OK, sesionResp.getStatusCode(),
+                "No se pudo abrir la sesion previa al logout. Body: " + sesionResp.getBody());
+
+        String registroJson = """
+                {
+                  "uuidCliente": "%s",
+                  "correo": "%s",
+                  "password": "%s",
+                  "nombre": "QA Logout"
+                }
+                """.formatted(uuidPropio, correoPropio, testPassword);
+        assertEquals(HttpStatus.CREATED, restTemplate.exchange(
+                        "/web/cuenta/registro", HttpMethod.POST,
+                        new HttpEntity<>(registroJson, emptyHeaders), String.class).getStatusCode(),
+                "No se pudo registrar la cuenta previa al logout");
+
+        String loginJson = """
+                {
+                  "correo": "%s",
+                  "password": "%s",
+                  "uuidCliente": "%s"
+                }
+                """.formatted(correoPropio, testPassword, uuidPropio);
+        ResponseEntity<String> loginResp = restTemplate.exchange(
+                "/web/cuenta/login", HttpMethod.POST, new HttpEntity<>(loginJson, emptyHeaders), String.class);
+        assertEquals(HttpStatus.OK, loginResp.getStatusCode(),
+                "El login previo al logout fallo. Body: " + loginResp.getBody());
+        String token = extraerCookieDeLista(loginResp, "session_token");
+        assertNotNull(token, "El login debe emitir session_token. Headers: " + loginResp.getHeaders());
+
+        HttpHeaders conToken = new HttpHeaders();
+        conToken.setBearerAuth(token);
+        conToken.setContentType(MediaType.APPLICATION_JSON);
+        conToken.add("X-Fingerprint", "test-fp-logout");
+
+        assertEquals(HttpStatus.OK, restTemplate.exchange(
+                        "/web/pedidos", HttpMethod.GET, new HttpEntity<>(conToken), String.class).getStatusCode(),
+                "El token recien emitido deberia servir antes del logout");
+
+        assertEquals(HttpStatus.OK, restTemplate.exchange(
+                        "/web/cuenta/logout", HttpMethod.POST, new HttpEntity<>(conToken), String.class).getStatusCode(),
+                "El logout debe responder 200");
+
+        // El corazon de la card: antes de este fix seguia dando 200 porque el logout
+        // solo expiraba la cookie y dejaba el token vivo sus 7 dias en la base.
+        ResponseEntity<String> despues = restTemplate.exchange(
+                "/web/pedidos", HttpMethod.GET, new HttpEntity<>(conToken), String.class);
+        assertEquals(HttpStatus.UNAUTHORIZED, despues.getStatusCode(),
+                "El token debe quedar invalidado tras el logout. Body: " + despues.getBody());
+
+        // El mismo token por cookie tambien debe quedar muerto. El codigo de extraccion
+        // es compartido, pero sin esta asercion un refactor que rompiera solo la rama de
+        // la cookie pasaria inadvertido, y la cookie es justo como lo manda el navegador.
+        HttpHeaders conCookie = new HttpHeaders();
+        conCookie.add(HttpHeaders.COOKIE, "session_token=" + token);
+        conCookie.add("X-Fingerprint", "test-fp-logout");
+        ResponseEntity<String> porCookie = restTemplate.exchange(
+                "/web/pedidos", HttpMethod.GET, new HttpEntity<>(conCookie), String.class);
+        assertEquals(HttpStatus.UNAUTHORIZED, porCookie.getStatusCode(),
+                "El token invalidado tampoco debe servir por cookie. Body: " + porCookie.getBody());
+
+        // Idempotente: el front puede cerrar sesion sin cookie vigente.
+        assertEquals(HttpStatus.OK, restTemplate.exchange(
+                        "/web/cuenta/logout", HttpMethod.POST, new HttpEntity<>(emptyHeaders), String.class).getStatusCode(),
+                "El logout sin token debe seguir respondiendo 200");
+
+        // El invitado no queda bloqueado: la misma uuid vuelve a obtener token nuevo.
+        ResponseEntity<String> renovada = restTemplate.exchange(
+                "/web/sesion", HttpMethod.POST, new HttpEntity<>(sesionJson, emptyHeaders), String.class);
+        assertEquals(HttpStatus.OK, renovada.getStatusCode(),
+                "Tras el logout, /web/sesion debe volver a emitir sesion. Body: " + renovada.getBody());
+        String tokenNuevo = extraerCookieDeLista(renovada, "session_token");
+        assertNotNull(tokenNuevo, "Tras el logout, /web/sesion debe emitir un token nuevo");
+        assertNotEquals(token, tokenNuevo, "El token nuevo no puede ser el mismo que se invalido");
+        // Y por ultimo el re-login, que va despues de la comprobacion de arriba a
+        // proposito: `sesion()` solo reemite cuando el token esta vencido, asi que un
+        // login previo le habria devuelto un token vigente y el assert anterior fallaria
+        // por premisa falsa, no por el bug.
+        ResponseEntity<String> reLogin = restTemplate.exchange(
+                "/web/cuenta/login", HttpMethod.POST, new HttpEntity<>(loginJson, emptyHeaders), String.class);
+        assertEquals(HttpStatus.OK, reLogin.getStatusCode(),
+                "Tras el logout se debe poder volver a iniciar sesion. Body: " + reLogin.getBody());
+        String tokenReLogin = extraerCookieDeLista(reLogin, "session_token");
+        assertNotNull(tokenReLogin, "El re-login debe emitir un session_token nuevo");
+        assertNotEquals(token, tokenReLogin, "El re-login no puede reusar el token invalidado");
+
+        System.out.println("[OK] logout invalida el token y la sesion se puede reabrir");
+    }
 }

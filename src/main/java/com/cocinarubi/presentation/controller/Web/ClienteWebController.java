@@ -296,11 +296,17 @@ public class ClienteWebController {
         return ResponseEntity.ok(ApiResponse.exito(200, "Sesión iniciada correctamente", resultado.cuenta()));
     }
 
-    // Cierra la sesión del cliente: expira la cookie session_token (Max-Age=0).
-    // La cookie uuid_cliente se conserva; es identidad de dispositivo, no de sesión.
+    // Cierra la sesión del cliente: invalida el token en el servidor y expira la cookie
+    // session_token (Max-Age=0). La cookie uuid_cliente se conserva; es identidad de
+    // dispositivo, no de sesión, y de ella cuelga el historial de pedidos del invitado.
     // Idempotente: responde 200 aunque no haya cookie activa.
     @PostMapping("/cuenta/logout")
-    public ResponseEntity<ApiResponse<Void>> logout(HttpServletResponse response) {
+    public ResponseEntity<ApiResponse<Void>> logout(HttpServletRequest request,
+                                                    HttpServletResponse response) {
+        // Invalidar primero: expirar solo la cookie dejaba el token vivo sus 7 días en BD,
+        // así que bastaba conservarlo para seguir pidiendo como el cliente que cerró sesión.
+        clienteWebService.logout(ClienteSessionFilter.extraerToken(request));
+
         ResponseCookie cookieToken = ResponseCookie.from("session_token", "")
                 .httpOnly(true)
                 .secure(true)
