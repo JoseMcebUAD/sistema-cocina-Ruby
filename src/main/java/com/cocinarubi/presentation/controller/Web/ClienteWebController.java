@@ -245,10 +245,12 @@ public class ClienteWebController {
                 .body(ApiResponse.exito(201, "Preference creada", preference));
     }
 
-    // Retorna las ofertas activas disponibles para el tipo de pedido indicado
+    // Retorna las ofertas activas disponibles. `tipoPedido` es opcional: sin
+    // informar se devuelven todas para que el frontend las muestre antes de que
+    // el cliente elija modalidad y valide la restricción al momento de pagar.
     @GetMapping("/ofertas")
     public ResponseEntity<ApiResponse<List<OfertaMenuDTO>>> ofertas(
-            @RequestParam TipoPedido tipoPedido) {
+            @RequestParam(required = false) TipoPedido tipoPedido) {
         return ResponseEntity.ok(ApiResponse.exito(200, "Ofertas obtenidas correctamente",
                 menuWebService.getOfertasParaWeb(tipoPedido)));
     }

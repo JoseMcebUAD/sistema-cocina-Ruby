@@ -20,8 +20,11 @@ public interface IMenuWebService {
     MenuWebResponseDTO getMenu();
 
     /**
-     * Retorna las ofertas activas disponibles para el tipo de pedido indicado.
-     * Ofertas sin restricción de tipo ({@code tiposPedidoRestriccion} vacío) aplican a cualquier tipo.
+     * Retorna las ofertas activas disponibles.
+     * Si {@code tipoPedido} es {@code null}, se devuelven todas las ofertas activas
+     * (sin importar la restricción); el consumidor decide si aplicarla. Si viene
+     * informado, filtra por él: ofertas con {@code tiposPedidoRestriccion} vacío
+     * aplican a cualquier tipo.
      */
     List<OfertaMenuDTO> getOfertasParaWeb(TipoPedido tipoPedido);
 }

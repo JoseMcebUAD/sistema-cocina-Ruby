@@ -175,21 +175,27 @@ public class MenuWebService implements IMenuWebService {
     }
 
     /**
-     * Retorna las ofertas activas disponibles para el tipo de pedido indicado,
-     * con descripciones de línea ya resueltas a texto legible.
-     * Ofertas sin restricción de tipo aplican a cualquier {@link TipoPedido}.
+     * Retorna las ofertas activas disponibles, con descripciones de línea ya
+     * resueltas a texto legible. Si {@code tipoPedido} es {@code null}, devuelve
+     * todas las activas sin filtrar (el frontend muestra la oferta igual y
+     * valida la restricción contra la modalidad al momento de pagar). Cuando
+     * viene informado, filtra: ofertas sin restricción aplican a cualquier
+     * {@link TipoPedido}.
      */
     @Override
     public List<OfertaMenuDTO> getOfertasParaWeb(TipoPedido tipoPedido) {
         List<OfertaResponseDTO> activas = ofertaService.findActivas();
         if (activas.isEmpty()) return List.of();
 
-        // Filtra por tipoPedido: set vacío = sin restricción (aplica a todos)
-        List<OfertaResponseDTO> filtradas = activas.stream()
-                .filter(o -> o.getTiposPedidoRestriccion() == null
-                          || o.getTiposPedidoRestriccion().isEmpty()
-                          || o.getTiposPedidoRestriccion().contains(tipoPedido))
-                .toList();
+        // Sin tipoPedido no se filtra: el llamador quiere ver todas las ofertas
+        // activas (típicamente para mostrarlas antes de elegir modalidad).
+        List<OfertaResponseDTO> filtradas = tipoPedido == null
+                ? activas
+                : activas.stream()
+                    .filter(o -> o.getTiposPedidoRestriccion() == null
+                              || o.getTiposPedidoRestriccion().isEmpty()
+                              || o.getTiposPedidoRestriccion().contains(tipoPedido))
+                    .toList();
 
         if (filtradas.isEmpty()) return List.of();
 
