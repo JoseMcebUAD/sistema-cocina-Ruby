@@ -519,4 +519,137 @@ public class ClienteWebRestTest {
                 "POST /web/cuenta/recuperar-password (existente) no devolvió 200. Body: " + response.getBody());
         System.out.println("[OK] recuperar password correo existente → 200 (idéntico al inexistente)");
     }
+
+    // ── HU22: snapshot del invitado y restauración cross-device ───────────────
+    //
+    // Estos tests usan su propia cuenta (no la compartida de HU23) porque la
+    // registran con snapshot: reusar la otra ensuciaría los tests de login.
+
+    private final String snapshotCorreo =
+            "snap-" + UUID.randomUUID().toString().substring(0, 8) + "@testcocinarubi.com";
+    private final String snapshotUuidRegistro = "web-snap-" + UUID.randomUUID().toString().substring(0, 8);
+    private static final String CARRITO_JSON =
+            "{\"items\":[{\"itemId\":\"it-1\",\"id\":\"7\",\"cantidad\":2,\"complementos\":{\"3\":1}}],\"ofertas\":[]}";
+
+    @Test
+    @Order(18)
+    @DisplayName("POST /web/cuenta/registro - Guarda teléfono, dirección y carrito del invitado y los devuelve (HU22 CA3)")
+    public void registro_guardaSnapshotDelInvitado() throws Exception {
+        String json = """
+                {
+                  "uuidCliente": "%s",
+                  "correo": "%s",
+                  "password": "%s",
+                  "nombre": "Usuario Snapshot",
+                  "telefono": "9611234567",
+                  "direccion": "Calle Falsa 123, Tuxtla",
+                  "carritoActivo": %s
+                }
+                """.formatted(snapshotUuidRegistro, snapshotCorreo, testPassword,
+                mapper.writeValueAsString(CARRITO_JSON));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/registro", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.CREATED, response.getStatusCode(),
+                "POST /web/cuenta/registro con snapshot falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
+        assertEquals("9611234567", data.get("telefono").asText(),
+                "El registro debe devolver el teléfono guardado. Body: " + response.getBody());
+        assertEquals("Calle Falsa 123, Tuxtla", data.get("direccion").asText(),
+                "El registro debe devolver la dirección guardada. Body: " + response.getBody());
+        assertEquals(CARRITO_JSON, data.get("carritoActivo").asText(),
+                "El carrito debe volver tal cual se mandó, sin reformatear. Body: " + response.getBody());
+        System.out.println("[OK] registro con snapshot | correo=" + snapshotCorreo);
+    }
+
+    @Test
+    @Order(19)
+    @DisplayName("POST /web/cuenta/login - Desde otro dispositivo devuelve el snapshot guardado (HU22 CA4)")
+    public void login_restauraSnapshotEnOtroDispositivo() throws Exception {
+        // uuid distinto al del registro: simula entrar desde otro celular o navegador
+        String otroUuid = "web-otro-" + UUID.randomUUID().toString().substring(0, 8);
+        String json = """
+                {
+                  "correo": "%s",
+                  "password": "%s",
+                  "uuidCliente": "%s"
+                }
+                """.formatted(snapshotCorreo, testPassword, otroUuid);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/login", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "POST /web/cuenta/login (snapshot) falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
+        assertEquals("9611234567", data.get("telefono").asText(),
+                "El login debe devolver el teléfono del servidor (CA4). Body: " + response.getBody());
+        assertEquals("Calle Falsa 123, Tuxtla", data.get("direccion").asText(),
+                "El login debe devolver la dirección del servidor (CA4). Body: " + response.getBody());
+        assertEquals(CARRITO_JSON, data.get("carritoActivo").asText(),
+                "El login debe devolver el carrito guardado (CA4). Body: " + response.getBody());
+        System.out.println("[OK] login restaura snapshot desde otro uuid | " + otroUuid);
+    }
+
+    @Test
+    @Order(20)
+    @DisplayName("POST /web/cuenta/login - Cuenta sin snapshot devuelve null, no cadenas vacías (HU22 CA5)")
+    public void login_sinSnapshotDevuelveNull() throws Exception {
+        // La cuenta de HU23 se registró sin teléfono, dirección ni carrito.
+        // El front distingue null ("no hay nada guardado") de "" ("hay un dato vacío"):
+        // si volviera "", pisaría los datos locales del invitado con nada.
+        String json = """
+                {
+                  "correo": "%s",
+                  "password": "%s",
+                  "uuidCliente": "%s"
+                }
+                """.formatted(testCorreo, testPassword, uuidCliente);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/login", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "POST /web/cuenta/login (sin snapshot) falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
+        assertTrue(data.get("telefono") == null || data.get("telefono").isNull(),
+                "Sin snapshot, telefono debe ser null. Body: " + response.getBody());
+        assertTrue(data.get("direccion") == null || data.get("direccion").isNull(),
+                "Sin snapshot, direccion debe ser null. Body: " + response.getBody());
+        assertTrue(data.get("carritoActivo") == null || data.get("carritoActivo").isNull(),
+                "Sin snapshot, carritoActivo debe ser null. Body: " + response.getBody());
+        System.out.println("[OK] login sin snapshot → null en los tres campos");
+    }
+
+    @Test
+    @Order(21)
+    @DisplayName("POST /web/cuenta/registro - Carrito gigante → 400, no error de truncado en la base")
+    public void registro_carritoDemasiadoGrande() throws Exception {
+        String carritoEnorme = "{\"items\":[" + "\"x\",".repeat(5000) + "\"x\"],\"ofertas\":[]}";
+        String json = """
+                {
+                  "uuidCliente": "%s",
+                  "correo": "%s",
+                  "password": "%s",
+                  "carritoActivo": %s
+                }
+                """.formatted("web-big-" + UUID.randomUUID().toString().substring(0, 8),
+                "big-" + UUID.randomUUID().toString().substring(0, 8) + "@testcocinarubi.com",
+                testPassword, mapper.writeValueAsString(carritoEnorme));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/registro", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode(),
+                "Un carrito por encima del tope debe dar 400, no 500. Body: " + response.getBody());
+        System.out.println("[OK] carrito gigante → 400");
+    }
 }

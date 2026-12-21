@@ -32,6 +32,20 @@ public class ClienteCuentaWeb {
     @Column(name = "nombre", length = 100)
     private String nombre;
 
+    @Column(name = "telefono", length = 30)
+    private String telefono;
+
+    @Column(name = "direccion", length = 255)
+    private String direccion;
+
+    /**
+     * Snapshot del carrito del invitado, serializado por el front como
+     * {@code { items, ofertas }}. Se guarda y se devuelve sin parsear: para el
+     * backend es un blob opaco (HU22 CA3/CA4). Null = no hay nada guardado.
+     */
+    @Column(name = "carrito_activo", columnDefinition = "TEXT")
+    private String carritoActivo;
+
     @Column(name = "activo", nullable = false)
     private boolean activo;
 

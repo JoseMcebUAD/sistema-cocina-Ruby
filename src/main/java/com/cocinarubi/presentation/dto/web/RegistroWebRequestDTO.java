@@ -24,4 +24,24 @@ public class RegistroWebRequestDTO {
     private String password;
 
     private String nombre;
+
+    /**
+     * Snapshot de los datos que el cliente ya tenía como invitado (HU22 CA3).
+     * Los tres son opcionales: se registra igual sin haber cargado nada.
+     * Los límites acompañan al ancho de las columnas para que un valor largo
+     * devuelva 400 y no reviente con un error de truncado en la base.
+     */
+    @Size(max = 30, message = "El teléfono no puede exceder 30 caracteres")
+    private String telefono;
+
+    @Size(max = 255, message = "La dirección no puede exceder 255 caracteres")
+    private String direccion;
+
+    /**
+     * Carrito del invitado serializado por el front como {@code { items, ofertas }}.
+     * El backend no lo parsea. El tope deja margen de sobra para un carrito real
+     * (unos pocos KB) sin llegar al límite de la columna TEXT.
+     */
+    @Size(max = 15000, message = "El carrito guardado es demasiado grande")
+    private String carritoActivo;
 }

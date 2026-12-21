@@ -220,6 +220,12 @@ public class ClienteWebService implements IClienteWebService {
                 .correo(dto.getCorreo())
                 .passwordHash(passwordEncoder.encode(dto.getPassword()))
                 .nombre(dto.getNombre())
+                // Snapshot de lo que el cliente ya tenía como invitado (CA3). Se guarda
+                // null en vez de cadena vacía para que el login distinga "no hay nada
+                // guardado" de "hay un valor y está vacío", y no pise los datos locales.
+                .telefono(blancoANulo(dto.getTelefono()))
+                .direccion(blancoANulo(dto.getDireccion()))
+                .carritoActivo(blancoANulo(dto.getCarritoActivo()))
                 .activo(true)
                 .fechaCreacion(LocalDateTime.now())
                 .build();
@@ -235,11 +241,7 @@ public class ClienteWebService implements IClienteWebService {
             eventPublisher.publishEvent(
                     new AsociarPedidosEvent(this, dto.getUuidCliente(), cuenta.getIdCuentaClienteWeb()));
         }
-        return RegistroWebResponseDTO.builder()
-                .idCuentaClienteWeb(cuenta.getIdCuentaClienteWeb())
-                .correo(cuenta.getCorreo())
-                .nombre(cuenta.getNombre())
-                .build();
+        return aResponseDTO(cuenta);
     }
 
     private ClienteWebResponseDTO toResponseDTO(Cliente c) {
@@ -327,13 +329,9 @@ public class ClienteWebService implements IClienteWebService {
         // @Transactional; el listener @AFTER_COMMIT requiere una transacción activa al publicar.
         asociarPedidosAlRegistrarse(uuid, cuenta.getIdCuentaClienteWeb());
 
-        return new LoginWebResult(
-                RegistroWebResponseDTO.builder()
-                        .idCuentaClienteWeb(cuenta.getIdCuentaClienteWeb())
-                        .correo(cuenta.getCorreo())
-                        .nombre(cuenta.getNombre())
-                        .build(),
-                tokenPlano);
+        // El snapshot viaja en la respuesta del login para que el front restaure
+        // contacto y carrito al entrar desde otro dispositivo (CA4).
+        return new LoginWebResult(aResponseDTO(cuenta), tokenPlano);
     }
 
     /**
@@ -349,5 +347,27 @@ public class ClienteWebService implements IClienteWebService {
 
     private static String nullSafe(String s) {
         return s != null ? s : "";
+    }
+
+    /**
+     * Normaliza a null lo que viene vacío o en blanco. El front manda cadenas vacías
+     * cuando el invitado no cargó nada, y guardarlas haría que el login devolviera
+     * "" en vez de null: el front lo tomaría como un dato real del servidor y pisaría
+     * los datos locales con nada (CA5).
+     */
+    private static String blancoANulo(String s) {
+        return (s == null || s.isBlank()) ? null : s;
+    }
+
+    /** Respuesta pública de la cuenta, compartida por registro y login. */
+    private static RegistroWebResponseDTO aResponseDTO(ClienteCuentaWeb cuenta) {
+        return RegistroWebResponseDTO.builder()
+                .idCuentaClienteWeb(cuenta.getIdCuentaClienteWeb())
+                .correo(cuenta.getCorreo())
+                .nombre(cuenta.getNombre())
+                .telefono(cuenta.getTelefono())
+                .direccion(cuenta.getDireccion())
+                .carritoActivo(cuenta.getCarritoActivo())
+                .build();
     }
 }
