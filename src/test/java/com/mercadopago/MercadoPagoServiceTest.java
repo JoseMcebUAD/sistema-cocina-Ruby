@@ -10,6 +10,7 @@ import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.MercadoPagoTransaccionPersistidor;
+import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.util.MercadoPagoSignatureValidator;
@@ -300,6 +301,108 @@ class MercadoPagoServiceTest {
         verify(eventPublisher, never()).publishEvent(any(PedidoWebActualizadoEvent.class));
         assertEquals(inicioOriginal, pedido.getFechaInicioVentana(),
                 "HU33: webhook duplicado sobre pedido ya pagado no debe reiniciar la ventana");
+    }
+
+    // ── HU105 — Auto-impresion al llegar el webhook ──────────────────────────
+
+    @Test
+    void pagoApproved_emitePedidoAutoImpresionJefaEvent_HU105() throws Exception {
+        String paymentId = "150";
+        String secret = "s";
+        String reqId = "r105";
+        String sig = firmar(paymentId, reqId, "800", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(150L, "approved", "approved",
+                "PEDIDO_200", new BigDecimal("200.00"), new BigDecimal("193.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        when(transaccionRepository.findByPaymentId("150")).thenReturn(Optional.empty());
+        ArgumentCaptor<MercadoPagoTransaccion> capTxn = ArgumentCaptor.forClass(MercadoPagoTransaccion.class);
+        when(transaccionPersistidor.guardar(capTxn.capture())).thenReturn(true);
+
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(200);
+        pedido.setPagado(false);
+        when(pedidoRepository.findById(200)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.procesarNotificacion(paymentId, "ts=800,v1=" + sig, reqId);
+
+        ArgumentCaptor<PedidoAutoImpresionJefaEvent> capEvento =
+                ArgumentCaptor.forClass(PedidoAutoImpresionJefaEvent.class);
+        verify(eventPublisher).publishEvent(capEvento.capture());
+        assertEquals(200, capEvento.getValue().getIdPedido(),
+                "HU105: el evento debe llevar el idPedido del pedido aprobado");
+    }
+
+    @Test
+    void pagoPending_noEmitePedidoAutoImpresionJefaEvent_HU105() throws Exception {
+        String paymentId = "151";
+        String secret = "s";
+        String reqId = "r105b";
+        String sig = firmar(paymentId, reqId, "810", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(151L, "pending", "pending_waiting_payment",
+                "PEDIDO_201", new BigDecimal("50.00"), null);
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("151")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any())).thenReturn(true);
+
+        service.procesarNotificacion(paymentId, "ts=810,v1=" + sig, reqId);
+
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+    }
+
+    @Test
+    void pagoRejected_noEmitePedidoAutoImpresionJefaEvent_HU105() throws Exception {
+        String paymentId = "152";
+        String secret = "s";
+        String reqId = "r105c";
+        String sig = firmar(paymentId, reqId, "820", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(152L, "rejected", "cc_rejected_insufficient_amount",
+                "PEDIDO_202", new BigDecimal("50.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("152")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any())).thenReturn(true);
+
+        service.procesarNotificacion(paymentId, "ts=820,v1=" + sig, reqId);
+
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+    }
+
+    @Test
+    void pagoApproved_duplicado_noReimprime_HU105() throws Exception {
+        // Si el webhook approved llega dos veces sobre un pedido ya pagado,
+        // el early-return del service evita re-emitir eventos. HU105 requiere
+        // idempotencia explicita del evento de impresion.
+        String paymentId = "153";
+        String secret = "s";
+        String reqId = "r105d";
+        String sig = firmar(paymentId, reqId, "830", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(153L, "approved", "approved",
+                "PEDIDO_203", new BigDecimal("50.00"), new BigDecimal("48.50"));
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        MercadoPagoTransaccion previa = new MercadoPagoTransaccion();
+        previa.setPaymentId("153");
+        previa.setStatus("pending");
+        when(transaccionRepository.findByPaymentId("153")).thenReturn(Optional.of(previa));
+        when(transaccionPersistidor.guardar(any())).thenReturn(true);
+
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(203);
+        pedido.setPagado(true); // ya aprobado previamente
+        when(pedidoRepository.findById(203)).thenReturn(Optional.of(pedido));
+
+        service.procesarNotificacion(paymentId, "ts=830,v1=" + sig, reqId);
+
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
     }
 
     @Test

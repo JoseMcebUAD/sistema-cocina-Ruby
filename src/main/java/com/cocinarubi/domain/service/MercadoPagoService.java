@@ -10,6 +10,7 @@ import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion.TipoEntidad;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.entity.SuscripcionSemanal;
+import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO;
@@ -319,6 +320,11 @@ public class MercadoPagoService {
         pedidoRepository.save(pedido);
         // PedidoWebActualizadoEvent: refresca la lista de pedidos en el dashboard mobile via STOMP
         eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+        // HU105 — auto-imprime el ticket en el dispositivo JEFA (si hay sesion
+        // activa). Reutiliza el listener existente de EFECTIVO para eliminar la
+        // friccion diaria de marcar impresion manual tras cada pago MP aprobado.
+        eventPublisher.publishEvent(
+                new PedidoAutoImpresionJefaEvent(this, pedido.getIdPedido()));
         log.info("MercadoPago webhook: pedido {} marcado como pagado", idPedido);
     }
 
