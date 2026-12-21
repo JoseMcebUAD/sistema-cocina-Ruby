@@ -59,23 +59,43 @@ public class MercadoPagoAbandonadosScheduler {
     @Scheduled(fixedDelay = INTERVALO_MS)
     @Transactional
     public void limpiarAbandonados() {
-        LocalDateTime limite = LocalDateTime.now(Constants.ZONA_MERIDA)
-                .minusHours(mpProperties.getAbandonoHoras());
+        int horas = mpProperties.getAbandonoHoras();
+        // Guardrail de configuración: un valor <= 0 convertiría el límite en
+        // "ahora o después", eliminando pedidos MP recién creados cuyo cliente
+        // aún está en Checkout Pro. Preferimos abortar y loggear antes que
+        // destruir datos.
+        if (horas <= 0) {
+            log.warn("MercadoPagoAbandonadosScheduler: abandono-horas={} es inválido (debe ser >= 1); saltando ciclo",
+                    horas);
+            return;
+        }
+        LocalDateTime limite = LocalDateTime.now(Constants.ZONA_MERIDA).minusHours(horas);
         List<Pedido> abandonados = pedidoRepository.findMercadoPagoAbandonados(limite);
         if (abandonados.isEmpty()) return;
 
         for (Pedido pedido : abandonados) {
+            // Race con el webhook de aprobación: entre la query y este punto
+            // el pago pudo haberse acreditado y el pedido ya no es abandonado.
+            // Re-leemos el estado fresco desde BD y descartamos si cambió.
+            Pedido actual = pedidoRepository.findById(pedido.getIdPedido()).orElse(null);
+            if (actual == null) continue;
+            if (actual.isPagado() || actual.getConfirmadoCocinaEn() != null) {
+                log.info(
+                        "MP abandonado descartado (estado cambió entre query y delete): idPedido={} pagado={} confirmadoCocinaEn={}",
+                        actual.getIdPedido(), actual.isPagado(), actual.getConfirmadoCocinaEn());
+                continue;
+            }
             // TODO HU35 — cuando exista soft-delete a nivel de dominio
             // (campos cancelado_en/cancelado_por), reemplazar este delete
             // por pedido.setCanceladoEn(now()) + save para preservar el
             // registro con auditoría.
-            pedidoRepository.delete(pedido);
+            pedidoRepository.delete(actual);
             log.info(
                     "MP abandonado eliminado: idPedido={} uuidCliente={} precioFinalOrden={} fechaExpedicionPedido={}",
-                    pedido.getIdPedido(),
-                    pedido.getUuidCliente(),
-                    pedido.getPrecioFinalOrden(),
-                    pedido.getFechaExpedicionPedido());
+                    actual.getIdPedido(),
+                    actual.getUuidCliente(),
+                    actual.getPrecioFinalOrden(),
+                    actual.getFechaExpedicionPedido());
         }
     }
 }

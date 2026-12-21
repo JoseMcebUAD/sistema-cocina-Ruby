@@ -17,6 +17,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -77,6 +78,10 @@ class MercadoPagoAbandonadosSchedulerTest {
         Pedido p2 = pedidoAbandonado(102);
         when(pedidoRepository.findMercadoPagoAbandonados(any(LocalDateTime.class)))
                 .thenReturn(List.of(p1, p2));
+        // Re-lectura justo antes del delete (guard anti race-condition):
+        // el scheduler re-fetchea para asegurar que el pedido sigue abandonado.
+        when(pedidoRepository.findById(101)).thenReturn(Optional.of(p1));
+        when(pedidoRepository.findById(102)).thenReturn(Optional.of(p2));
 
         scheduler().limpiarAbandonados();
 
@@ -129,10 +134,85 @@ class MercadoPagoAbandonadosSchedulerTest {
         Pedido p = pedidoAbandonado(999);
         when(pedidoRepository.findMercadoPagoAbandonados(any(LocalDateTime.class)))
                 .thenReturn(List.of(p));
+        when(pedidoRepository.findById(999)).thenReturn(Optional.of(p));
 
         scheduler().limpiarAbandonados();
 
         verify(pedidoRepository).delete(p);
         assertEquals(999, p.getIdPedido(), "Guard trivial para que el captor no se marque unused");
+    }
+
+    @Test
+    void limpiarAbandonados_racePedidoPagadoEntreQueryYDelete_noBorra() {
+        // Edge crítico detectado por edge-case-tester: la query devolvió el
+        // pedido con pagado=false, pero entre esa query y el delete el webhook
+        // approved lo marcó como pagado. El scheduler debe re-leer y abortar.
+        when(mpProperties.getAbandonoHoras()).thenReturn(5);
+        Pedido snapshot = pedidoAbandonado(401);
+        // La query entregó este snapshot:
+        when(pedidoRepository.findMercadoPagoAbandonados(any(LocalDateTime.class)))
+                .thenReturn(List.of(snapshot));
+        // Pero al re-leer, ya está pagado (webhook ganó la race):
+        Pedido actual = Pedido.builder()
+                .idPedido(401)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .fechaExpedicionPedido(snapshot.getFechaExpedicionPedido())
+                .pagado(true) // ← cambió
+                .confirmadoCocinaEn(null)
+                .build();
+        when(pedidoRepository.findById(401)).thenReturn(Optional.of(actual));
+
+        scheduler().limpiarAbandonados();
+
+        verify(pedidoRepository, never()).delete(any(Pedido.class));
+    }
+
+    @Test
+    void limpiarAbandonados_raceConfirmadoCocinaEntreQueryYDelete_noBorra() {
+        // Variante del edge anterior: entre query y delete el pedido se selló
+        // a cocina (sería raro para MP pero defensivo).
+        when(mpProperties.getAbandonoHoras()).thenReturn(5);
+        Pedido snapshot = pedidoAbandonado(402);
+        when(pedidoRepository.findMercadoPagoAbandonados(any(LocalDateTime.class)))
+                .thenReturn(List.of(snapshot));
+        Pedido actual = Pedido.builder()
+                .idPedido(402)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .fechaExpedicionPedido(snapshot.getFechaExpedicionPedido())
+                .pagado(false)
+                .confirmadoCocinaEn(LocalDateTime.now()) // ← cambió
+                .build();
+        when(pedidoRepository.findById(402)).thenReturn(Optional.of(actual));
+
+        scheduler().limpiarAbandonados();
+
+        verify(pedidoRepository, never()).delete(any(Pedido.class));
+    }
+
+    @Test
+    void limpiarAbandonados_abandonoHorasCero_abortaSinQuery() {
+        // Configuración inválida: `abandono-horas=0` convertiría el límite en
+        // NOW y borraría pedidos MP recién creados. El scheduler debe abortar
+        // sin ni siquiera consultar la query.
+        when(mpProperties.getAbandonoHoras()).thenReturn(0);
+
+        scheduler().limpiarAbandonados();
+
+        verify(pedidoRepository, never())
+                .findMercadoPagoAbandonados(any(LocalDateTime.class));
+        verify(pedidoRepository, never()).delete(any(Pedido.class));
+    }
+
+    @Test
+    void limpiarAbandonados_abandonoHorasNegativo_abortaSinQuery() {
+        when(mpProperties.getAbandonoHoras()).thenReturn(-1);
+
+        scheduler().limpiarAbandonados();
+
+        verify(pedidoRepository, never())
+                .findMercadoPagoAbandonados(any(LocalDateTime.class));
+        verify(pedidoRepository, never()).delete(any(Pedido.class));
     }
 }
