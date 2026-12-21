@@ -88,6 +88,9 @@ public class PaqueteTemplateServiceTest {
         when(paqueteTemplateRepository.save(any())).thenAnswer(inv -> {
             PaqueteTemplate pt = inv.getArgument(0);
             pt.setIdPaqueteTemplate(100);
+            // simula el auto-increment de JPA en las líneas hijas
+            int[] seq = {1};
+            pt.getComidas().forEach(c -> c.setIdPaqueteTemplateComida(seq[0]++));
             return pt;
         });
 
