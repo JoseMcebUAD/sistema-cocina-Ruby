@@ -1,5 +1,6 @@
 package com.cocinarubi.domain.service;
 
+import com.cocinarubi.Constants;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.config.MercadoPagoProperties;
 import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
@@ -9,6 +10,7 @@ import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion.TipoEntidad;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.entity.SuscripcionSemanal;
+import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO;
@@ -299,6 +301,9 @@ public class MercadoPagoService {
 
         pedido.setPagado(true);
         pedido.setMetodoPagoPrincipal(MetodoPago.MERCADO_PAGO);
+        // HU33: la ventana de edición del cliente arranca recién ahora,
+        // no al crear el pedido (que fue antes del redirect a Checkout Pro).
+        pedido.setFechaInicioVentana(LocalDateTime.now(Constants.ZONA_MERIDA));
 
         // Setear monto_recibido desde la transacción MP aprobada (monto neto tras comisión).
         // Fallback a precio_final_orden si la transacción no tiene monto_neto (ej. sandbox).
@@ -315,6 +320,11 @@ public class MercadoPagoService {
         pedidoRepository.save(pedido);
         // PedidoWebActualizadoEvent: refresca la lista de pedidos en el dashboard mobile via STOMP
         eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+        // HU105 — auto-imprime el ticket en el dispositivo JEFA (si hay sesion
+        // activa). Reutiliza el listener existente de EFECTIVO para eliminar la
+        // friccion diaria de marcar impresion manual tras cada pago MP aprobado.
+        eventPublisher.publishEvent(
+                new PedidoAutoImpresionJefaEvent(this, pedido.getIdPedido()));
         log.info("MercadoPago webhook: pedido {} marcado como pagado", idPedido);
     }
 

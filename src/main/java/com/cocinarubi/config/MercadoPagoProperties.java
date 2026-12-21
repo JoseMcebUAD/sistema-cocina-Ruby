@@ -35,6 +35,15 @@ public class MercadoPagoProperties {
     @Value("${mercadopago.back-url-base:}")
     private String backUrlBase;
 
+    /**
+     * HU107 — horas tras las cuales un pedido MercadoPago sin pagar se
+     * considera abandonado y se elimina por el scheduler de limpieza.
+     * Default: 5h (MP expira la preference a los 30 min, el margen cubre
+     * reintentos de webhook y evita borrar pagos aprobados tardíamente).
+     */
+    @Value("${mercadopago.abandono-horas:5}")
+    private int abandonoHoras;
+
     @PostConstruct
     public void init() {
         if (accessToken == null || accessToken.isBlank()) {
@@ -61,5 +70,9 @@ public class MercadoPagoProperties {
 
     public String getBackUrlBase() {
         return backUrlBase;
+    }
+
+    public int getAbandonoHoras() {
+        return abandonoHoras;
     }
 }

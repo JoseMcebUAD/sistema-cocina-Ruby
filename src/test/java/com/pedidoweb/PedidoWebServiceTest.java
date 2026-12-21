@@ -339,4 +339,168 @@ public class PedidoWebServiceTest {
         assertNotEquals(ErrorCode.ALTA_DEMANDA, ex.getTipoErrorCode());
     }
 
+    // ── HU34 — guard solo-comentario tras pago MP ─────────────────────────────
+
+    private static final String MSG_GUARD_SOLO_COMENTARIO =
+            "El pedido ya fue pagado. Solo se puede modificar el comentario del pedido.";
+
+    private Pedido pedidoMPPagadoEnBD() {
+        return Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente(UUID_CLIENTE)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .metodoPagoSecundario(null)
+                .tipoPedido(TipoPedido.PICK_UP)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .pagado(true)
+                .confirmadoCocinaEn(null)
+                .precioFinalOrden(new BigDecimal("150.00"))
+                .build();
+    }
+
+    @Test
+    @DisplayName("HU34 - update MP pagado con cambio de tipoPedido lanza 422 solo-comentario")
+    public void update_mpPagado_cambioTipoPedido_lanza422() {
+        when(pedidoRepository.findById(ID_PEDIDO))
+                .thenReturn(Optional.of(pedidoMPPagadoEnBD()));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.MERCADO_PAGO, null);
+        dto.setTipoPedido(TipoPedido.DOMICILIO); // distinto a PICK_UP persistido
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.update(ID_PEDIDO, dto));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+        assertEquals(MSG_GUARD_SOLO_COMENTARIO, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("HU34 - update MP pagado agregando una linea de comida lanza 422 solo-comentario")
+    public void update_mpPagado_agregaLineaComida_lanza422() {
+        when(pedidoRepository.findById(ID_PEDIDO))
+                .thenReturn(Optional.of(pedidoMPPagadoEnBD()));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.MERCADO_PAGO, null);
+        // En vez de comidas vacías mandamos un elemento null (el conteo es 1 vs 0
+        // en el persistido), que es la señal que detecta el guard.
+        dto.setComidas(java.util.Arrays.asList((com.cocinarubi.presentation.dto.request.ComidaPedidoDTO) null));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.update(ID_PEDIDO, dto));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+        assertEquals(MSG_GUARD_SOLO_COMENTARIO, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("HU34 - update MP pagado solo cambiando comentario responde 200 (short-circuit)")
+    public void update_mpPagado_soloComentario_responde200() {
+        // El short-circuit salta todas las validaciones de horario/ruta/catalogo
+        // y solo persiste el comentario nuevo. Verificamos que no explota y que
+        // el repositorio recibe el comentario actualizado.
+        Pedido persistido = pedidoMPPagadoEnBD();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(persistido));
+        when(pedidoRepository.save(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.MERCADO_PAGO, null);
+        dto.setComentario("Sin cilantro por favor");
+
+        PedidoResponseDTO resultado = pedidoWebService.update(ID_PEDIDO, dto);
+
+        assertNotNull(resultado);
+        // Validadores de horario/ruta/catalogo NO deben ser alcanzados
+        verify(horarioRepo, org.mockito.Mockito.never())
+                .findByTipoHorarioAndDiaSemana(any(TipoHorario.class), anyString());
+        verify(catalogoPedido, org.mockito.Mockito.never())
+                .calcularTotal(any(Pedido.class));
+        // El comentario debe haberse aplicado al pedido antes del save
+        assertEquals("Sin cilantro por favor", persistido.getComentario());
+    }
+
+    @Test
+    @DisplayName("HU34 - update MP NO pagado edita libremente (guard no aplica)")
+    public void update_mpNoPagado_editaLibremente_alcanzaHorario() {
+        Pedido mpSinPagar = Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente(UUID_CLIENTE)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .metodoPagoSecundario(null)
+                .tipoPedido(TipoPedido.PICK_UP)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .pagado(false)
+                .confirmadoCocinaEn(null)
+                .build();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(mpSinPagar));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.MERCADO_PAGO, null);
+        dto.setTipoPedido(TipoPedido.DOMICILIO); // cambio permitido porque aun no pago
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.update(ID_PEDIDO, dto));
+        // Sin stub de horarioRepo, llega a verificarHorarioModalidad y falla
+        // con "No hay servicio de ..." — no con el guard de solo-comentario.
+        assertTrue(ex.getMessage().contains(MSG_HORARIO_NO_HAY_SERVICIO),
+                "Debe alcanzar verificarHorarioModalidad; mensaje real: " + ex.getMessage());
+        assertNotEquals(MSG_GUARD_SOLO_COMENTARIO, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("HU34 - update MP pagado cambiando idRuta del domicilio lanza 422 solo-comentario")
+    public void update_mpPagado_cambiaIdRutaDomicilio_lanza422() {
+        // Edge crítico: un pedido DOMICILIO MP pagado que intenta cambiar de
+        // ruta (ej. de "Centro" a "General" para bajar la tarifa) debe ser
+        // rechazado por el guard — esta rama está en `cambioDomicilio()`.
+        com.cocinarubi.domain.entity.Ruta rutaOriginal = new com.cocinarubi.domain.entity.Ruta();
+        rutaOriginal.setIdRuta(7);
+        com.cocinarubi.domain.entity.PedidoDomicilio domPersistido =
+                new com.cocinarubi.domain.entity.PedidoDomicilio();
+        domPersistido.setRuta(rutaOriginal);
+
+        Pedido mpPagadoDomicilio = Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente(UUID_CLIENTE)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .metodoPagoSecundario(null)
+                .tipoPedido(TipoPedido.DOMICILIO)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .pagado(true)
+                .confirmadoCocinaEn(null)
+                .precioFinalOrden(new BigDecimal("180.00"))
+                .pedidoDomicilio(domPersistido)
+                .build();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(mpPagadoDomicilio));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.MERCADO_PAGO, null);
+        dto.setTipoPedido(TipoPedido.DOMICILIO);
+        com.cocinarubi.presentation.dto.request.PedidoDomicilioDTO domDto =
+                new com.cocinarubi.presentation.dto.request.PedidoDomicilioDTO();
+        domDto.setIdRuta(99); // ruta distinta a la persistida
+        dto.setDomicilio(domDto);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.update(ID_PEDIDO, dto));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+        assertEquals(MSG_GUARD_SOLO_COMENTARIO, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("HU34 - update EFECTIVO pagado edita libremente (solo MP activa el guard)")
+    public void update_efectivoPagado_editaLibremente_alcanzaHorario() {
+        Pedido efectivoPagado = Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente(UUID_CLIENTE)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .tipoPedido(TipoPedido.PICK_UP)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .pagado(true)
+                .confirmadoCocinaEn(null)
+                .build();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(efectivoPagado));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
+        dto.setTipoPedido(TipoPedido.DOMICILIO);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.update(ID_PEDIDO, dto));
+        assertTrue(ex.getMessage().contains(MSG_HORARIO_NO_HAY_SERVICIO),
+                "EFECTIVO pagado no activa el guard HU34; mensaje real: " + ex.getMessage());
+    }
 }

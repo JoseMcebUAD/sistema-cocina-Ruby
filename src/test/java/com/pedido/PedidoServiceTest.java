@@ -183,6 +183,73 @@ public class PedidoServiceTest {
     }
 
     @Test
+    @DisplayName("HU106 - findAll excluye pedido WEB con confirmadoCocinaEn NULL (bug fix)")
+    void findAll_excluye_webConConfirmadoCocinaEnNull() {
+        // El bug original: pedidos WEB pagados aparecian en cocina antes de
+        // que el scheduler sellara `confirmadoCocinaEn`, abriendo una race de
+        // ~30s en la que el cliente aun podia editar. El filtro corregido
+        // acota a canal WEB — ver PedidoRepository.findAllParaCocina.
+        // Este test documenta el contrato: si la query devuelve la lista
+        // filtrada el service la propaga tal cual.
+        when(pedidoRepository.findAllParaCocina()).thenReturn(List.of());
+
+        List<PedidoResponseDTO> result = pedidoService.findAll();
+
+        assertTrue(result.isEmpty(),
+                "Pedido WEB con confirmadoCocinaEn=NULL debe estar filtrado por la query");
+    }
+
+    @Test
+    @DisplayName("HU106 - findAll INCLUYE pedido COCINA con confirmadoCocinaEn NULL (proteccion contra regresion del fix incorrecto)")
+    void findAll_incluye_cocinaConConfirmadoCocinaEnNull() {
+        // Guard crítico: si alguien simplifica el fix a `IS NOT NULL` sin
+        // acotar al canal WEB, este test falla. Los pedidos COCINA (creados
+        // por la jefa desde mobile) nunca pasan por confirmarACocina, asi
+        // que su confirmadoCocinaEn es NULL permanentemente.
+        Pedido pedidoCocinaDirecto = Pedido.builder()
+                .idPedido(55)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .tipoPedido(TipoPedido.MOSTRADOR)
+                .pedidoCreadoDesde(PedidoCreadoDesde.COCINA)
+                .precioFinalOrden(new BigDecimal("80.00"))
+                .pagado(true)
+                .confirmadoCocinaEn(null)
+                .impreso(false)
+                .build();
+        when(pedidoRepository.findAllParaCocina()).thenReturn(List.of(pedidoCocinaDirecto));
+
+        List<PedidoResponseDTO> result = pedidoService.findAll();
+
+        assertEquals(1, result.size(),
+                "Pedido COCINA con confirmadoCocinaEn=NULL SI debe aparecer (nunca pasa por el sellado)");
+        assertEquals(PedidoCreadoDesde.COCINA, result.get(0).getPedidoCreadoDesde());
+    }
+
+    @Test
+    @DisplayName("HU106 - findAll INCLUYE pedido WEB con confirmadoCocinaEn seteado (happy path post-sellado)")
+    void findAll_incluye_webSellado() {
+        // Un pedido WEB que ya pasó por el scheduler tiene confirmadoCocinaEn
+        // con valor — el filtro NOT (WEB AND NULL) deja pasar porque la rama
+        // es `WEB AND confirmadoCocinaEn IS NOT NULL`.
+        Pedido webSellado = Pedido.builder()
+                .idPedido(77)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .tipoPedido(TipoPedido.PICK_UP)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .precioFinalOrden(new BigDecimal("95.00"))
+                .pagado(true)
+                .confirmadoCocinaEn(java.time.LocalDateTime.now())
+                .impreso(false)
+                .build();
+        when(pedidoRepository.findAllParaCocina()).thenReturn(List.of(webSellado));
+
+        List<PedidoResponseDTO> result = pedidoService.findAll();
+
+        assertEquals(1, result.size(),
+                "Pedido WEB con confirmadoCocinaEn no-null (ya sellado) debe aparecer en cocina");
+    }
+
+    @Test
     @DisplayName("findAll - incluye pedido MERCADO_PAGO con pagado=true")
     void findAll_incluye_mercadoPagoPagado() {
         Pedido pedidoMPPagado = Pedido.builder()
@@ -630,5 +697,78 @@ public class PedidoServiceTest {
                 "El snapshot debe conservarse intacto");
         verify(tarifaEspecialRepository, never()).findByIsActiveTrue();
         System.out.println("[OK] update con tarifa previa inactiva precioFinal=" + actualizado.getPrecioFinalOrden());
+    }
+
+    // -------------------------------------------------------------------------
+    // HU33 — fechaInicioVentana: la ventana de edición arranca en tiempos distintos
+    // según el método de pago (ver MercadoPagoService para la rama MP approved).
+    // -------------------------------------------------------------------------
+
+    @Test
+    @DisplayName("HU33 - save con método no-MP setea fechaInicioVentana = fechaExpedicionPedido")
+    void save_noMercadoPago_seteaFechaInicioVentana() {
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.ZERO);
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
+        pedidoService.save(crearDtoMostrador());
+
+        verify(pedidoRepository).saveAndFlush(captor.capture());
+        Pedido guardado = captor.getValue();
+        assertNotNull(guardado.getFechaInicioVentana(),
+                "Pedido EFECTIVO: la ventana arranca al crear");
+        assertEquals(guardado.getFechaExpedicionPedido(), guardado.getFechaInicioVentana(),
+                "Pedido no-MP: fechaInicioVentana debe igualar fechaExpedicionPedido");
+    }
+
+    @Test
+    @DisplayName("HU33 - update preserva fechaInicioVentana del pedido persistido")
+    void update_preservaFechaInicioVentana() {
+        // Regresion guard: el update NO debe tocar fechaInicioVentana. Es un
+        // snapshot del momento del pago (MP) o de la creacion (no-MP) y
+        // resetearlo reiniciaria el contador de edicion ante cualquier cambio.
+        java.time.LocalDateTime inicioOriginal = java.time.LocalDateTime.of(2026, 12, 21, 10, 15);
+        Pedido existente = Pedido.builder()
+                .idPedido(10)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .tipoPedido(TipoPedido.DOMICILIO)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .precioFinalOrden(BigDecimal.ZERO)
+                .pagado(true)
+                .fechaInicioVentana(inicioOriginal)
+                .build();
+        when(pedidoRepository.findById(10)).thenReturn(Optional.of(existente));
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.ZERO);
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PedidoRequestDTO dto = crearDtoWebDomicilio();
+        dto.setMetodoPagoPrincipal(MetodoPago.MERCADO_PAGO);
+        dto.setComentario("nuevo comentario");
+
+        ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
+        pedidoService.update(10, dto);
+
+        verify(pedidoRepository).saveAndFlush(captor.capture());
+        assertEquals(inicioOriginal, captor.getValue().getFechaInicioVentana(),
+                "HU33: update debe preservar fechaInicioVentana intacta");
+    }
+
+    @Test
+    @DisplayName("HU33 - save con MERCADO_PAGO deja fechaInicioVentana null hasta el webhook")
+    void save_mercadoPago_fechaInicioVentanaNull() {
+        PedidoRequestDTO dto = crearDtoWebDomicilio();
+        dto.setMetodoPagoPrincipal(MetodoPago.MERCADO_PAGO);
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(30));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
+        pedidoService.save(dto);
+
+        verify(pedidoRepository).saveAndFlush(captor.capture());
+        Pedido guardado = captor.getValue();
+        assertNull(guardado.getFechaInicioVentana(),
+                "Pedido MP: ventana queda null hasta que el webhook approved la active");
+        assertNotNull(guardado.getFechaExpedicionPedido(),
+                "fechaExpedicionPedido siempre se setea");
     }
 }

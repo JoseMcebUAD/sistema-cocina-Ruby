@@ -252,6 +252,12 @@ public class PedidoService {
     }
 
     private Pedido construirPedido(PedidoRequestDTO dto) {
+        LocalDateTime ahora = LocalDateTime.now(Constants.ZONA_MERIDA);
+        // Para MP la ventana queda null hasta que el webhook approved la active;
+        // el scheduler ignora los NULL y así el pedido no se baja a cocina sin pago.
+        LocalDateTime inicioVentana = dto.getMetodoPagoPrincipal() == MetodoPago.MERCADO_PAGO
+                ? null
+                : ahora;
         return Pedido.builder()
                 .metodoPagoPrincipal(dto.getMetodoPagoPrincipal())
                 .metodoPagoSecundario(dto.getMetodoPagoSecundario())
@@ -259,7 +265,8 @@ public class PedidoService {
                 .pedidoCreadoDesde(dto.getPedidoCreadoDesde())
                 .pagoClientePrincipal(dto.getPagoClientePrincipal())
                 .uuidCliente(dto.getUuidCliente())
-                .fechaExpedicionPedido(LocalDateTime.now(Constants.ZONA_MERIDA))
+                .fechaExpedicionPedido(ahora)
+                .fechaInicioVentana(inicioVentana)
                 .impreso(false)
                 .pagado(false)
                 .comentario(dto.getComentario())

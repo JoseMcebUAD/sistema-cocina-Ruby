@@ -181,6 +181,20 @@ public class PedidoWebService extends PedidoService {
         sincronizarNombreCliente(dto);
         verificarMetodoPagoInmutable(id, dto);
         verificarVentanaEdicion(id);
+        // HU34: una vez confirmado el pago MP solo se puede tocar el comentario.
+        // Si cumple la condicion, el guard valida y el short-circuit evita que
+        // super.update clear-and-repopulate las lineas (podria recalcular precio
+        // y romper el monto ya cobrado al cliente).
+        Pedido persistido = pedidoRepository.findById(id)
+                .orElseThrow(() -> new BusinessException("Pedido no encontrado", HttpStatus.NOT_FOUND));
+        if (esMercadoPagoPagado(persistido)) {
+            verificarSoloCambioComentario(persistido, dto);
+            persistido.setComentario(dto.getComentario());
+            pedidoRepository.save(persistido);
+            // Vuelve a pasar por findById del parent para reutilizar el mapper
+            // (pedidoMapper es private en PedidoService) y garantizar DTO coherente.
+            return findById(id);
+        }
         verificarHorarioModalidad(dto);
         verificarRutaGeneral(dto);
         verificarUbicacionDomicilio(dto);
@@ -380,6 +394,62 @@ public class PedidoWebService extends PedidoService {
                             + VENTANA_CONFIRMACION_MINUTOS + " minutos cerrada)",
                     HttpStatus.UNPROCESSABLE_ENTITY);
         }
+    }
+
+    /**
+     * HU34 — un pedido es "MercadoPago pagado" cuando su método de pago
+     * principal es {@link MetodoPago#MERCADO_PAGO} y el webhook ya marcó
+     * {@code pagado = true}. En ese estado solo el comentario es editable.
+     */
+    private boolean esMercadoPagoPagado(Pedido pedido) {
+        return MetodoPago.MERCADO_PAGO.equals(pedido.getMetodoPagoPrincipal())
+                && pedido.isPagado();
+    }
+
+    /**
+     * HU34 CA3 — rechaza cualquier cambio que no sea exclusivamente al campo
+     * {@code comentario} cuando el pedido ya fue pagado con MercadoPago.
+     * Compara el {@link PedidoRequestDTO} contra el estado persistido en
+     * términos de tipoPedido, conteo de líneas de cada tipo y presencia/ruta
+     * del domicilio. No compara contenido fino de cada línea: el frontend
+     * (ver editarPedidoPage) está diseñado para enviar el body idéntico al
+     * original con solo el {@code comentario} actualizado; esta validación
+     * cubre manipulaciones manuales del payload.
+     */
+    private void verificarSoloCambioComentario(Pedido pedido, PedidoRequestDTO dto) {
+        boolean cambioTipo = !Objects.equals(dto.getTipoPedido(), pedido.getTipoPedido());
+        boolean cambioLineas =
+                dto.getComidas().size() != pedido.getComidasPedido().size()
+                        || dto.getDesayunos().size() != pedido.getDesayunosPedido().size()
+                        || dto.getBasicos().size() != pedido.getBasicosPedido().size()
+                        || dto.getProductosCocina().size() != pedido.getProductosCocina().size()
+                        || dto.getCombos().size() != pedido.getCombosPedido().size();
+        boolean cambioDomicilio = cambioDomicilio(pedido, dto);
+        if (cambioTipo || cambioLineas || cambioDomicilio) {
+            throw new BusinessException(
+                    "El pedido ya fue pagado. Solo se puede modificar el comentario del pedido.",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+    }
+
+    /**
+     * Detecta cambios en la sección de domicilio del DTO respecto al pedido
+     * persistido. Considera un cambio tanto agregar/quitar el bloque como
+     * modificar la {@code idRuta} declarada.
+     */
+    private boolean cambioDomicilio(Pedido pedido, PedidoRequestDTO dto) {
+        PedidoDomicilioDTO domDto = dto.getDomicilio();
+        boolean dtoTraeDomicilio = domDto != null;
+        boolean persistidoTieneDomicilio = pedido.getPedidoDomicilio() != null;
+        if (dtoTraeDomicilio != persistidoTieneDomicilio) return true;
+        if (!dtoTraeDomicilio) return false;
+        // Ambos presentes: la idRuta es la única señal de "cambio" que el
+        // cliente podría manipular; coordenadas o dirección las reseteamos
+        // en la UI reducida y no se comparan contra lo persistido.
+        Integer idPersistida = pedido.getPedidoDomicilio().getRuta() != null
+                ? pedido.getPedidoDomicilio().getRuta().getIdRuta()
+                : null;
+        return !Objects.equals(domDto.getIdRuta(), idPersistida);
     }
 
     private String nombreLegible(TipoPedido tipo) {

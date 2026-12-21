@@ -22,15 +22,34 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
 
     /**
      * Lista de pedidos para la vista de cocina de la app mobile.
-     * Excluye pedidos de MERCADO_PAGO con {@code pagado = false}: el pedido se crea
-     * antes de redirigir al checkout de MP, por lo que puede existir sin pago confirmado.
-     * La cocina los ve recién cuando el webhook de MP marca {@code pagado = true} y
-     * {@code PedidoWebActualizadoEvent} refresca la lista via STOMP.
+     *
+     * <p>Aplica dos filtros, cada uno respondiendo a un edge distinto:</p>
+     * <ul>
+     *   <li><b>MP sin pagar</b>: el pedido WEB con {@code MERCADO_PAGO} se crea
+     *       antes del redirect a Checkout Pro, por lo que existe sin pago. La
+     *       cocina lo ve recién cuando el webhook marca {@code pagado = true}.</li>
+     *   <li><b>WEB en ventana de edición</b> (HU106 / card 106): los pedidos
+     *       WEB con {@code confirmadoCocinaEn IS NULL} todavía están dentro de
+     *       los 3 min de prórroga y el cliente puede editarlos. Hasta que el
+     *       scheduler los selle no deben aparecer en cocina — evita la race
+     *       entre aprobación MP y cierre de ventana (~30s).</li>
+     * </ul>
+     *
+     * <p><b>Scope del filtro de ventana</b>: el {@code NOT (WEB AND NULL)} está
+     * acotado al canal WEB intencionalmente. Los pedidos del canal COCINA
+     * (creados por la jefa desde mobile) nunca pasan por
+     * {@code PedidoWebService.confirmarACocina}, por lo que su
+     * {@code confirmadoCocinaEn} queda NULL permanentemente; aplicar el filtro
+     * sin acotar los ocultaría todos y la jefa no podría ver sus propios
+     * pedidos. NO simplificar a {@code confirmadoCocinaEn IS NOT NULL} sin
+     * repensar el flujo completo.</p>
      */
     @Query("""
             SELECT p FROM Pedido p
             WHERE NOT (p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
                        AND p.pagado = false)
+              AND NOT (p.pedidoCreadoDesde = com.cocinarubi.DBConstants.PedidoCreadoDesde.WEB
+                       AND p.confirmadoCocinaEn IS NULL)
             ORDER BY p.fechaExpedicionPedido DESC
             """)
     List<Pedido> findAllParaCocina();
@@ -55,22 +74,41 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
      * Pedidos WEB que siguen dentro de la ventana de prórroga pero cuyo límite ya expiró.
      * Alimenta al {@code VentanaConfirmacionScheduler} para confirmarlos en batch a cocina.
      *
-     * <p>Excluye los pedidos con método de pago {@code MERCADO_PAGO} que todavía no
-     * fueron pagados: esos pedidos se bajan a cocina recién cuando el webhook de MP
-     * marca {@code pagado = true}, no al vencer la ventana. Evita que un cliente que
+     * <p>Compara contra {@code fechaInicioVentana} (HU33): para pedidos no-MP coincide con
+     * {@code fechaExpedicionPedido}; para {@code MERCADO_PAGO} se setea recién cuando el
+     * webhook approved confirma el pago. Pedidos MP con {@code fechaInicioVentana IS NULL}
+     * (sin pagar) quedan excluidos por el filtro IS NOT NULL — evita que un cliente que
      * abandona el Checkout Pro consuma inventario de cocina.</p>
      */
     @Query("""
             SELECT p FROM Pedido p
             WHERE p.pedidoCreadoDesde = :creadoDesde
               AND p.confirmadoCocinaEn IS NULL
-              AND p.fechaExpedicionPedido <= :limite
-              AND NOT (p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
-                       AND p.pagado = false)
+              AND p.fechaInicioVentana IS NOT NULL
+              AND p.fechaInicioVentana <= :limite
             """)
     List<Pedido> findVentanaExpirada(
             @Param("creadoDesde") PedidoCreadoDesde pedidoCreadoDesde,
             @Param("limite") LocalDateTime limite);
+
+    /**
+     * Pedidos MercadoPago abandonados: creados hace más de N horas, nunca
+     * confirmados ni pagados, listos para limpieza automática. Alimenta a
+     * {@code MercadoPagoAbandonadosScheduler}.
+     *
+     * <p>El filtro combinado garantiza que SOLO se eliminan registros
+     * efectivamente huérfanos: MP ya expiró la preference a los 30 min y los
+     * webhooks de confirmación reintentan por horas; 5h de margen deja fuera
+     * cualquier pago aprobado tardíamente que aún esté en viaje.</p>
+     */
+    @Query("""
+            SELECT p FROM Pedido p
+            WHERE p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
+              AND p.pagado = false
+              AND p.confirmadoCocinaEn IS NULL
+              AND p.fechaExpedicionPedido <= :limite
+            """)
+    List<Pedido> findMercadoPagoAbandonados(@Param("limite") LocalDateTime limite);
 
     /**
      * Marca el pedido como impreso solo si aún no lo estaba (impreso = false).
