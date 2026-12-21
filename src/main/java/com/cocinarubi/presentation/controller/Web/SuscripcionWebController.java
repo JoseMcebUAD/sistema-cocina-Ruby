@@ -6,9 +6,11 @@ import com.cocinarubi.domain.service.PaqueteTemplateService;
 import com.cocinarubi.domain.service.SuscripcionSemanalService;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.exception.ErrorCode;
+import com.cocinarubi.presentation.dto.request.SimularSuscripcionRequestDTO;
 import com.cocinarubi.presentation.dto.request.SuscripcionSemanalCompraRequestDTO;
 import com.cocinarubi.presentation.dto.response.ApiResponse;
 import com.cocinarubi.presentation.dto.response.PaqueteTemplateResponseDTO;
+import com.cocinarubi.presentation.dto.response.SimularSuscripcionResponseDTO;
 import com.cocinarubi.presentation.dto.response.SuscripcionSemanalResponseDTO;
 import com.cocinarubi.presentation.filter.ClienteSessionFilter;
 import io.swagger.v3.oas.annotations.Operation;
@@ -77,6 +79,25 @@ public class SuscripcionWebController {
     public ResponseEntity<ApiResponse<List<PaqueteTemplateResponseDTO>>> catalogo() {
         return ResponseEntity.ok(ApiResponse.exito(200, "Paquetes disponibles",
                 paqueteTemplateService.findDisponibles()));
+    }
+
+    @PostMapping("/simular")
+    @Operation(summary = "Simula qué items del carrito cubre la subscripción activa",
+               description = "No persiste nada: devuelve, por línea del carrito, cuántas unidades "
+                       + "entran en el cupo diario y a qué monto equivalen (comida.precioMedia). "
+                       + "El checkout del web lo usa para pintar el tachado y bajar el total. Si el "
+                       + "cliente no tiene subscripción, devuelve tieneSubscripcionActiva=false y 0 "
+                       + "en todos los montos. Fuente autoritativa del precio: la entidad Comida.")
+    public ResponseEntity<ApiResponse<SimularSuscripcionResponseDTO>> simular(
+            @Valid @RequestBody SimularSuscripcionRequestDTO dto,
+            HttpServletRequest request) {
+        Cliente cliente = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        if (cliente == null) {
+            throw new BusinessException(
+                    "Sesión requerida", HttpStatus.UNAUTHORIZED, ErrorCode.CLIENTE_NO_REGISTRADO);
+        }
+        return ResponseEntity.ok(ApiResponse.exito(200, "Simulación de cobertura",
+                suscripcionSemanalService.simular(cliente.getUuidCliente(), dto)));
     }
 
     @PostMapping("/comprar")

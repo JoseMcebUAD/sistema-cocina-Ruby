@@ -4,17 +4,22 @@ import com.cocinarubi.Constants;
 import com.cocinarubi.DBConstants.DiaSemana;
 import com.cocinarubi.DBConstants.Estatus;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
+import com.cocinarubi.DBConstants.TipoComida;
 import com.cocinarubi.DBConstants.TipoLineaCombo;
 import com.cocinarubi.dao.ClienteCuentaWebRepository;
+import com.cocinarubi.dao.ComidaRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
+import com.cocinarubi.domain.entity.Comida;
 import com.cocinarubi.domain.entity.PaqueteTemplate;
 import com.cocinarubi.domain.entity.PaqueteTemplateComida;
 import com.cocinarubi.domain.entity.SuscripcionSemanal;
 import com.cocinarubi.domain.entity.SuscripcionSemanalComida;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.exception.ErrorCode;
+import com.cocinarubi.presentation.dto.request.SimularSuscripcionRequestDTO;
 import com.cocinarubi.presentation.dto.request.SuscripcionSemanalCompraRequestDTO;
 import com.cocinarubi.presentation.dto.request.SuscripcionSemanalRequestDTO;
+import com.cocinarubi.presentation.dto.response.SimularSuscripcionResponseDTO;
 import com.cocinarubi.presentation.dto.response.SuscripcionSemanalComidaResponseDTO;
 import com.cocinarubi.presentation.dto.response.SuscripcionSemanalResponseDTO;
 import org.springframework.data.domain.Page;
@@ -23,12 +28,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -63,13 +70,16 @@ public class SuscripcionSemanalService {
     private final SuscripcionSemanalRepository suscripcionSemanalRepository;
     private final PaqueteTemplateService paqueteTemplateService;
     private final ClienteCuentaWebRepository clienteCuentaWebRepository;
+    private final ComidaRepository comidaRepository;
 
     public SuscripcionSemanalService(SuscripcionSemanalRepository suscripcionSemanalRepository,
                                      PaqueteTemplateService paqueteTemplateService,
-                                     ClienteCuentaWebRepository clienteCuentaWebRepository) {
+                                     ClienteCuentaWebRepository clienteCuentaWebRepository,
+                                     ComidaRepository comidaRepository) {
         this.suscripcionSemanalRepository = suscripcionSemanalRepository;
         this.paqueteTemplateService = paqueteTemplateService;
         this.clienteCuentaWebRepository = clienteCuentaWebRepository;
+        this.comidaRepository = comidaRepository;
     }
 
     @Transactional(readOnly = true)
@@ -147,6 +157,125 @@ public class SuscripcionSemanalService {
         return suscripcionSemanalRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(
                         "Suscripción semanal no encontrada con id: " + id, HttpStatus.NOT_FOUND));
+    }
+
+    /**
+     * Simula qué items del carrito cubre la subscripción activa del cliente,
+     * sin tocar ninguna fila: hoy es solo una consulta que alimenta al
+     * checkout del canal web (tachado y total ajustado).
+     *
+     * <p>Reglas de elegibilidad (CARD-110 · HU109 CA8, aplicadas por línea):
+     * <ul>
+     *   <li>Solo {@code tipoProducto = COMIDA} con {@code tamano = "MEDIA"}.</li>
+     *   <li>La comida debe existir en el catálogo, tener
+     *       {@code tipoComida = FIJA}, {@code estatus = DISPONIBLE} y
+     *       {@code precioMedia != null}.</li>
+     * </ul>
+     *
+     * <p>El cupo sale de {@code comidasPorDia} y se consume en el orden en
+     * que llegan los items. Si hoy está fuera de {@code [fechaInicio,
+     * fechaExpiracion]} o no cae en un día habilitado del paquete, el cupo
+     * del día es 0 (la subscripción se devuelve como activa pero no cubre
+     * nada: el frontend puede explicar el motivo con el DTO de /mi-activa).
+     *
+     * <p>No mira pedidos previos del día: la regla "no acumulable por día"
+     * entrará cuando se persista el consumo al crear el pedido (TODO).
+     *
+     * <p>Fuente autoritativa del monto: {@code comida.precioMedia} de la
+     * entidad, no un precio que mande el cliente — así, cuando este endpoint
+     * se reuse para persistir el descuento en el pedido, la UI ya habrá
+     * visto el mismo número.
+     */
+    @Transactional(readOnly = true)
+    public SimularSuscripcionResponseDTO simular(String uuidCliente, SimularSuscripcionRequestDTO request) {
+        SimularSuscripcionResponseDTO response = new SimularSuscripcionResponseDTO();
+        response.setItems(new ArrayList<>());
+        response.setMontoTotalCubierto(BigDecimal.ZERO);
+        response.setTieneSubscripcionActiva(false);
+        response.setCupoDiario(0);
+
+        // Echo "vacío" para cada item: así el front puede mapear itemId → cobertura
+        // sin ramas especiales cuando no hay subscripción o el día no aplica.
+        List<SimularSuscripcionRequestDTO.Item> itemsRequest = request != null ? request.getItems() : null;
+        if (itemsRequest != null) {
+            for (SimularSuscripcionRequestDTO.Item item : itemsRequest) {
+                response.getItems().add(
+                        new SimularSuscripcionResponseDTO.ItemCobertura(item.getItemId(), 0, BigDecimal.ZERO));
+            }
+        }
+
+        if (uuidCliente == null || uuidCliente.isBlank()) return response;
+
+        LocalDate hoy = LocalDate.now(Constants.ZONA_MERIDA);
+        var opt = suscripcionSemanalRepository
+                .findFirstByUuidClienteAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        uuidCliente, hoy);
+
+        if (opt.isEmpty()) return response;
+
+        SuscripcionSemanal sub = opt.get();
+        response.setTieneSubscripcionActiva(true);
+        response.setIdSuscripcionSemanal(sub.getIdSuscripcionSemanal());
+
+        // Fuera del rango o día no habilitado → cupo 0, items echo tal cual.
+        // El findFirst… ya exige fechaExpiracion >= hoy; falta la cota inferior.
+        LocalDate inicio = sub.getFechaInicio();
+        if (inicio != null && hoy.isBefore(inicio)) return response;
+
+        Set<DiaSemana> habilitados = parsearDias(sub.getDiasHabilitados());
+        if (!habilitados.isEmpty() && !habilitados.contains(DiaSemana.desde(hoy.getDayOfWeek()))) {
+            return response;
+        }
+
+        int cupoRestante = sub.getComidasPorDia();
+        response.setCupoDiario(cupoRestante);
+
+        if (itemsRequest == null || itemsRequest.isEmpty() || cupoRestante <= 0) return response;
+
+        // Pre-carga de comidas elegibles: hacer N lookups por línea gastaría una
+        // consulta por item, y el carrito puede traer 6–8 sin sorpresa.
+        Set<Integer> idsComida = itemsRequest.stream()
+                .filter(i -> i.getTipoProducto() == TipoLineaCombo.COMIDA)
+                .filter(i -> i.getTamano() != null && "MEDIA".equalsIgnoreCase(i.getTamano().trim()))
+                .map(SimularSuscripcionRequestDTO.Item::getIdProducto)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<Integer, Comida> comidasPorId = idsComida.isEmpty()
+                ? Map.of()
+                : comidaRepository.findAllById(idsComida).stream()
+                        .collect(Collectors.toMap(Comida::getIdComida, c -> c));
+
+        BigDecimal total = BigDecimal.ZERO;
+        // response.getItems() ya trae el echo en el mismo orden; mutamos cada
+        // ItemCobertura para no perder el paralelismo con itemsRequest.
+        List<SimularSuscripcionResponseDTO.ItemCobertura> coberturas = response.getItems();
+        for (int i = 0; i < itemsRequest.size(); i++) {
+            SimularSuscripcionRequestDTO.Item item = itemsRequest.get(i);
+            SimularSuscripcionResponseDTO.ItemCobertura cobertura = coberturas.get(i);
+
+            if (cupoRestante <= 0) continue;
+            if (item.getTipoProducto() != TipoLineaCombo.COMIDA) continue;
+            if (item.getTamano() == null || !"MEDIA".equalsIgnoreCase(item.getTamano().trim())) continue;
+            if (item.getIdProducto() == null) continue;
+            if (item.getCantidad() == null || item.getCantidad() <= 0) continue;
+
+            Comida comida = comidasPorId.get(item.getIdProducto());
+            if (comida == null) continue;
+            if (comida.getTipoComida() != TipoComida.FIJA) continue;
+            if (comida.getEstatus() != Estatus.DISPONIBLE) continue;
+            if (comida.getPrecioMedia() == null) continue;
+
+            int unidades = Math.min(item.getCantidad(), cupoRestante);
+            BigDecimal monto = comida.getPrecioMedia().multiply(BigDecimal.valueOf(unidades));
+            cobertura.setCantidadCubierta(unidades);
+            cobertura.setMontoCubierto(monto);
+            cupoRestante -= unidades;
+            total = total.add(monto);
+        }
+
+        response.setMontoTotalCubierto(total);
+        return response;
     }
 
     /**
