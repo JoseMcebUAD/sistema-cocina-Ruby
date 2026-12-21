@@ -73,6 +73,8 @@ public interface VistaResumenPedidoRepository extends JpaRepository<VistaResumen
                             THEN CASE WHEN v.metodoPagoSecundario IS NULL THEN v.precioFinalOrden ELSE v.pagoClientePrincipal END
                         WHEN v.metodoPagoSecundario = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA
                             THEN v.precioFinalOrden - v.pagoClientePrincipal
+                        WHEN v.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
+                            THEN COALESCE(v.montoRecibido, v.precioFinalOrden)
                         ELSE 0
                     END), 0) AS ingresoTransferencia,
                 COALESCE(SUM(

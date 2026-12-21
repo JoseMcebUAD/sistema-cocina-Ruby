@@ -298,6 +298,19 @@ public class MercadoPagoService {
 
         pedido.setPagado(true);
         pedido.setMetodoPagoPrincipal(MetodoPago.MERCADO_PAGO);
+
+        // Setear monto_recibido desde la transacción MP aprobada (monto neto tras comisión).
+        // Fallback a precio_final_orden si la transacción no tiene monto_neto (ej. sandbox).
+        transaccionRepository
+                .findTopByTipoEntidadAndEntidadIdOrderByFechaRegistroDesc(TipoEntidad.PEDIDO, idPedido)
+                .ifPresent(txn -> {
+                    BigDecimal neto = txn.getMontoNeto();
+                    pedido.setMontoRecibido(
+                            neto != null && neto.compareTo(BigDecimal.ZERO) > 0
+                                    ? neto
+                                    : pedido.getPrecioFinalOrden());
+                });
+
         pedidoRepository.save(pedido);
         // PedidoWebActualizadoEvent: refresca la lista de pedidos en el dashboard mobile via STOMP
         eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));

@@ -103,6 +103,12 @@ public class PedidoService {
         // Tarifas especiales (solo en save; update preserva el snapshot)
         List<String> mensajesTarifas = aplicarTarifasActivas(pedido);
 
+        // Pedidos no-MP: el monto recibido es el precio final. Para MERCADO_PAGO se
+        // setea al aprobar el webhook en MercadoPagoService.aplicarAprobacionPedido.
+        if (pedido.getMetodoPagoPrincipal() != MetodoPago.MERCADO_PAGO) {
+            pedido.setMontoRecibido(pedido.getPrecioFinalOrden());
+        }
+
         // Phase 1 save — IDs de líneas disponibles tras el flush
         Pedido guardado = pedidoRepository.saveAndFlush(pedido);
 
@@ -155,6 +161,9 @@ public class PedidoService {
                 .map(PedidoTarifaEspecial::getPrecioTarifa)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         existente.setPrecioFinalOrden(total.add(sumaTarifas));
+        if (existente.getMetodoPagoPrincipal() != MetodoPago.MERCADO_PAGO) {
+            existente.setMontoRecibido(existente.getPrecioFinalOrden());
+        }
 
         // Phase 1 save
         Pedido guardado = pedidoRepository.saveAndFlush(existente);

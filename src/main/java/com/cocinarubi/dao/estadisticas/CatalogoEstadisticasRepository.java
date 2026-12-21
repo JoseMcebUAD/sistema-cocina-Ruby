@@ -123,7 +123,7 @@ public interface CatalogoEstadisticasRepository extends JpaRepository<Pedido, In
                    COUNT(cp.idComidaPedido),
                    COALESCE(SUM(cp.precioUnitario), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.EFECTIVO      THEN cp.precioUnitario ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA THEN cp.precioUnitario ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA OR p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO THEN cp.precioUnitario ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TARJETA       THEN cp.precioUnitario ELSE 0 END), 0)
             FROM ComidaPedido cp JOIN cp.pedido p JOIN cp.comida c
             WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
@@ -143,7 +143,7 @@ public interface CatalogoEstadisticasRepository extends JpaRepository<Pedido, In
                    COUNT(dp.idDesayunoPedido),
                    COALESCE(SUM(dp.precio), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.EFECTIVO      THEN dp.precio ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA THEN dp.precio ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA OR p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO THEN dp.precio ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TARJETA       THEN dp.precio ELSE 0 END), 0)
             FROM DesayunoPedido dp JOIN dp.pedido p JOIN dp.desayuno d
             WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
@@ -163,7 +163,7 @@ public interface CatalogoEstadisticasRepository extends JpaRepository<Pedido, In
                    COUNT(ccp.idComplementoComidaPedido),
                    COALESCE(SUM(ccp.precioUnitario), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.EFECTIVO      THEN ccp.precioUnitario ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA THEN ccp.precioUnitario ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA OR p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO THEN ccp.precioUnitario ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TARJETA       THEN ccp.precioUnitario ELSE 0 END), 0)
             FROM ComplementoComidaPedido ccp JOIN ccp.comidaPedido cp JOIN cp.pedido p JOIN ccp.complemento comp
             WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
@@ -183,7 +183,7 @@ public interface CatalogoEstadisticasRepository extends JpaRepository<Pedido, In
                    COUNT(bp.idBasicoPedido),
                    COALESCE(SUM(bp.precioUnitario), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.EFECTIVO      THEN bp.precioUnitario ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA THEN bp.precioUnitario ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA OR p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO THEN bp.precioUnitario ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TARJETA       THEN bp.precioUnitario ELSE 0 END), 0)
             FROM BasicoPedido bp JOIN bp.pedido p JOIN bp.basico b JOIN b.comida c
             WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
@@ -203,7 +203,7 @@ public interface CatalogoEstadisticasRepository extends JpaRepository<Pedido, In
                    COALESCE(SUM(cp.cantidad), 0),
                    COALESCE(SUM(cp.precioUnitario * cp.cantidad), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.EFECTIVO      THEN cp.precioUnitario * cp.cantidad ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA THEN cp.precioUnitario * cp.cantidad ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA OR p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO THEN cp.precioUnitario * cp.cantidad ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TARJETA       THEN cp.precioUnitario * cp.cantidad ELSE 0 END), 0)
             FROM ComboPedido cp JOIN cp.pedido p JOIN cp.combo combo
             WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
@@ -226,7 +226,7 @@ public interface CatalogoEstadisticasRepository extends JpaRepository<Pedido, In
                    COALESCE(SUM(pcp.cantidad), 0),
                    COALESCE(SUM(pcp.precioUnitario * pcp.cantidad), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.EFECTIVO      THEN pcp.precioUnitario * pcp.cantidad ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA THEN pcp.precioUnitario * pcp.cantidad ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA OR p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO THEN pcp.precioUnitario * pcp.cantidad ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TARJETA       THEN pcp.precioUnitario * pcp.cantidad ELSE 0 END), 0)
             FROM ProductoCocinaPedido pcp JOIN pcp.pedido p JOIN pcp.productoCocina pc
             WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)

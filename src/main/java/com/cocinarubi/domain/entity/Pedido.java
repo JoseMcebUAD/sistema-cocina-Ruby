@@ -113,6 +113,12 @@ public class Pedido {
     @Column(name = "confirmado_cocina_en")
     private LocalDateTime confirmadoCocinaEn;
 
+    // Monto neto recibido por el negocio. Para pedidos no-MP equivale a precioFinalOrden;
+    // para MERCADO_PAGO se setea desde el webhook (monto_neto tras comisión de MP).
+    // NULL mientras el pago MP no esté aprobado — las queries de caja usan SUM que ignora NULLs.
+    @Column(name = "monto_recibido", precision = 10, scale = 2)
+    private BigDecimal montoRecibido;
+
 
     @Builder.Default
     @OneToOne(mappedBy = "pedido", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

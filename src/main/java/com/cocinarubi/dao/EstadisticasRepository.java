@@ -56,11 +56,9 @@ public interface EstadisticasRepository extends JpaRepository<Pedido, Integer> {
 
     /**
      * Ingresos por ruta para pedidos WEB (PedidoDomicilio).
-     * Cuando metodoPago es null se suma el precioFinalOrden completo de cada pedido.
-     * Cuando se filtra, se aplica la lógica de pago dividido:
-     *   - 1 método: precioFinalOrden completo
-     *   - 2 métodos, principal coincide: pagoCliente
-     *   - 2 métodos, secundario coincide: precioFinalOrden - pagoCliente
+     * Cuando metodoPago es null se suma el monto recibido de cada pedido.
+     * Cuando se filtra por TRANSFERENCIA, incluye también pedidos MERCADO_PAGO aprobados.
+     * Aplica lógica de pago dividido para métodos tradicionales.
      */
     @Query("""
             SELECT new com.cocinarubi.presentation.dto.response.EstadisticaRutaItemDTO(
@@ -70,6 +68,8 @@ public interface EstadisticasRepository extends JpaRepository<Pedido, Integer> {
                 r.tarifaEnvio,
                 COALESCE(SUM(
                     CASE
+                        WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
+                            THEN COALESCE(p.montoRecibido, p.precioFinalOrden)
                         WHEN p.metodoPagoSecundario IS NULL THEN p.precioFinalOrden
                         WHEN p.metodoPagoPrincipal = :metodoPago THEN COALESCE(p.pagoClientePrincipal, 0)
                         WHEN p.metodoPagoSecundario = :metodoPago THEN (p.precioFinalOrden - COALESCE(p.pagoClientePrincipal, 0))
@@ -83,7 +83,12 @@ public interface EstadisticasRepository extends JpaRepository<Pedido, Integer> {
             LEFT JOIN r.ordenRuta o
             WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
               AND (:hasta IS NULL OR p.fechaExpedicionPedido <= :hasta)
-              AND (:metodoPago IS NULL OR p.metodoPagoPrincipal = :metodoPago OR p.metodoPagoSecundario = :metodoPago)
+              AND (:metodoPago IS NULL
+                   OR p.metodoPagoPrincipal = :metodoPago
+                   OR p.metodoPagoSecundario = :metodoPago
+                   OR (p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
+                       AND p.pagado = true
+                       AND :metodoPago = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA))
             GROUP BY r.idRuta, r.nombre, o.idOrdenRuta, r.tarifaEnvio
             ORDER BY o.idOrdenRuta ASC NULLS LAST
             """)
@@ -95,7 +100,7 @@ public interface EstadisticasRepository extends JpaRepository<Pedido, Integer> {
 
     /**
      * Ingresos por ruta para pedidos COCINA (PedidoDomicilioCocina).
-     * Misma lógica de pago dividido que findIngresosPorRutaWeb.
+     * Misma lógica que findIngresosPorRutaWeb: incluye MERCADO_PAGO en bucket TRANSFERENCIA.
      */
     @Query("""
             SELECT new com.cocinarubi.presentation.dto.response.EstadisticaRutaItemDTO(
@@ -105,6 +110,8 @@ public interface EstadisticasRepository extends JpaRepository<Pedido, Integer> {
                 r.tarifaEnvio,
                 COALESCE(SUM(
                     CASE
+                        WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
+                            THEN COALESCE(p.montoRecibido, p.precioFinalOrden)
                         WHEN p.metodoPagoSecundario IS NULL THEN p.precioFinalOrden
                         WHEN p.metodoPagoPrincipal = :metodoPago THEN COALESCE(p.pagoClientePrincipal, 0)
                         WHEN p.metodoPagoSecundario = :metodoPago THEN (p.precioFinalOrden - COALESCE(p.pagoClientePrincipal, 0))
@@ -118,7 +125,12 @@ public interface EstadisticasRepository extends JpaRepository<Pedido, Integer> {
             LEFT JOIN r.ordenRuta o
             WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
               AND (:hasta IS NULL OR p.fechaExpedicionPedido <= :hasta)
-              AND (:metodoPago IS NULL OR p.metodoPagoPrincipal = :metodoPago OR p.metodoPagoSecundario = :metodoPago)
+              AND (:metodoPago IS NULL
+                   OR p.metodoPagoPrincipal = :metodoPago
+                   OR p.metodoPagoSecundario = :metodoPago
+                   OR (p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
+                       AND p.pagado = true
+                       AND :metodoPago = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA))
             GROUP BY r.idRuta, r.nombre, o.idOrdenRuta, r.tarifaEnvio
             ORDER BY o.idOrdenRuta ASC NULLS LAST
             """)

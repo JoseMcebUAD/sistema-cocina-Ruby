@@ -146,6 +146,15 @@ public class CorteCajaImpresionService {
         for (VistaResumenPedido p : pedidos) {
             BigDecimal precio = p.getPrecioFinalOrden() != null
                     ? p.getPrecioFinalOrden() : BigDecimal.ZERO;
+
+            // MP: se contabiliza al neto (tras comisión) en el bucket de transferencia.
+            if (p.getMetodoPagoPrincipal() == MetodoPago.MERCADO_PAGO) {
+                BigDecimal montoMp = p.getMontoRecibido() != null ? p.getMontoRecibido() : precio;
+                total         = total.add(montoMp);
+                transferencia = transferencia.add(montoMp);
+                continue;
+            }
+
             total = total.add(precio);
 
             boolean esDoble = p.getMetodoPagoSecundario() != null;

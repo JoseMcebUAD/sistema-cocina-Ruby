@@ -66,6 +66,9 @@ public class VistaResumenPedido {
     @Column(name = "pago_cliente_principal")
     private BigDecimal pagoClientePrincipal;
 
+    @Column(name = "monto_recibido")
+    private BigDecimal montoRecibido;
+
     @Column(name = "ruta")
     private String ruta;
 
