@@ -655,6 +655,38 @@ public class PedidoServiceTest {
     }
 
     @Test
+    @DisplayName("HU33 - update preserva fechaInicioVentana del pedido persistido")
+    void update_preservaFechaInicioVentana() {
+        // Regresion guard: el update NO debe tocar fechaInicioVentana. Es un
+        // snapshot del momento del pago (MP) o de la creacion (no-MP) y
+        // resetearlo reiniciaria el contador de edicion ante cualquier cambio.
+        java.time.LocalDateTime inicioOriginal = java.time.LocalDateTime.of(2026, 12, 21, 10, 15);
+        Pedido existente = Pedido.builder()
+                .idPedido(10)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .tipoPedido(TipoPedido.DOMICILIO)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .precioFinalOrden(BigDecimal.ZERO)
+                .pagado(true)
+                .fechaInicioVentana(inicioOriginal)
+                .build();
+        when(pedidoRepository.findById(10)).thenReturn(Optional.of(existente));
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.ZERO);
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PedidoRequestDTO dto = crearDtoWebDomicilio();
+        dto.setMetodoPagoPrincipal(MetodoPago.MERCADO_PAGO);
+        dto.setComentario("nuevo comentario");
+
+        ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
+        pedidoService.update(10, dto);
+
+        verify(pedidoRepository).saveAndFlush(captor.capture());
+        assertEquals(inicioOriginal, captor.getValue().getFechaInicioVentana(),
+                "HU33: update debe preservar fechaInicioVentana intacta");
+    }
+
+    @Test
     @DisplayName("HU33 - save con MERCADO_PAGO deja fechaInicioVentana null hasta el webhook")
     void save_mercadoPago_fechaInicioVentanaNull() {
         PedidoRequestDTO dto = crearDtoWebDomicilio();

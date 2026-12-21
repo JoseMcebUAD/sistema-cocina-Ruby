@@ -1,5 +1,6 @@
 package com.mercadopago;
 
+import com.cocinarubi.Constants;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.config.MercadoPagoProperties;
 import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
@@ -257,6 +258,40 @@ class MercadoPagoServiceTest {
     }
 
     @Test
+    void pagoApproved_duplicado_preservaFechaInicioVentanaOriginal_HU33() throws Exception {
+        // Si el webhook approved llega dos veces (MP reintenta), la segunda
+        // invocacion ejecuta el early-return `if (pedido.isPagado()) return;`
+        // y NO toca fechaInicioVentana. Garantiza que el contador no se reinicie.
+        String paymentId = "66";
+        String secret = "s";
+        String reqId = "rDup";
+        String sig = firmar(paymentId, reqId, "600", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(66L, "approved", "approved",
+                "PEDIDO_88", new BigDecimal("50.00"), new BigDecimal("48.50"));
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        // Transaccion ya existente con status approved -> idempotencia
+        MercadoPagoTransaccion existente = new MercadoPagoTransaccion();
+        existente.setPaymentId("66");
+        existente.setStatus("approved");
+        when(transaccionRepository.findByPaymentId("66")).thenReturn(Optional.of(existente));
+
+        java.time.LocalDateTime inicioOriginal = java.time.LocalDateTime.of(2026, 12, 21, 10, 0);
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(88);
+        pedido.setPagado(true);
+        pedido.setFechaInicioVentana(inicioOriginal);
+
+        service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
+
+        verify(pedidoRepository, never()).save(any());
+        assertEquals(inicioOriginal, pedido.getFechaInicioVentana(),
+                "HU33: webhook duplicado no debe reiniciar la ventana");
+    }
+
+    @Test
     void pagoApproved_seteaFechaInicioVentana_HU33() throws Exception {
         String paymentId = "55";
         String secret = "s";
@@ -279,9 +314,11 @@ class MercadoPagoServiceTest {
         when(pedidoRepository.findById(77)).thenReturn(Optional.of(pedido));
         when(pedidoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        java.time.LocalDateTime antes = java.time.LocalDateTime.now().minusSeconds(1);
+        // El service usa LocalDateTime.now(Constants.ZONA_MERIDA); los bounds
+        // deben estar en la MISMA zona o el assert es flaky en CI con zona distinta.
+        java.time.LocalDateTime antes = java.time.LocalDateTime.now(Constants.ZONA_MERIDA).minusSeconds(1);
         service.procesarNotificacion(paymentId, "ts=500,v1=" + sig, reqId);
-        java.time.LocalDateTime despues = java.time.LocalDateTime.now().plusSeconds(1);
+        java.time.LocalDateTime despues = java.time.LocalDateTime.now(Constants.ZONA_MERIDA).plusSeconds(1);
 
         assertNotNull(pedido.getFechaInicioVentana(),
                 "HU33: el webhook approved debe setear fechaInicioVentana");
