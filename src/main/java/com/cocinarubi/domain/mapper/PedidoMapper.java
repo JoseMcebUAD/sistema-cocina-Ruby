@@ -198,6 +198,10 @@ public class PedidoMapper {
         // null mientras el pedido WEB sigue en la ventana de 3 min: la web lo usa
         // para derivar el estado "en_ventana" y bloquear la cancelación.
         dto.setConfirmadoCocinaEn(pedido.getConfirmadoCocinaEn());
+        // HU33: la web calcula el countdown desde este instante en lugar de
+        // fechaExpedicionPedido. Para MP sin pagar llega null y la UI muestra
+        // "Esperando confirmación de pago" en vez del contador.
+        dto.setFechaInicioVentana(pedido.getFechaInicioVentana());
         // Solo consulta transacciones MP para pedidos con ese método; evita hit innecesario
         // para el resto del catálogo (EFECTIVO, TARJETA, TRANSFERENCIA).
         if (MetodoPago.MERCADO_PAGO.equals(pedido.getMetodoPagoPrincipal())) {

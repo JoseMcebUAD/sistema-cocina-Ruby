@@ -1,5 +1,6 @@
 package com.cocinarubi.domain.service;
 
+import com.cocinarubi.Constants;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.config.MercadoPagoProperties;
 import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
@@ -299,6 +300,9 @@ public class MercadoPagoService {
 
         pedido.setPagado(true);
         pedido.setMetodoPagoPrincipal(MetodoPago.MERCADO_PAGO);
+        // HU33: la ventana de edición del cliente arranca recién ahora,
+        // no al crear el pedido (que fue antes del redirect a Checkout Pro).
+        pedido.setFechaInicioVentana(LocalDateTime.now(Constants.ZONA_MERIDA));
 
         // Setear monto_recibido desde la transacción MP aprobada (monto neto tras comisión).
         // Fallback a precio_final_orden si la transacción no tiene monto_neto (ej. sandbox).

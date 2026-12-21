@@ -55,18 +55,18 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
      * Pedidos WEB que siguen dentro de la ventana de prórroga pero cuyo límite ya expiró.
      * Alimenta al {@code VentanaConfirmacionScheduler} para confirmarlos en batch a cocina.
      *
-     * <p>Excluye los pedidos con método de pago {@code MERCADO_PAGO} que todavía no
-     * fueron pagados: esos pedidos se bajan a cocina recién cuando el webhook de MP
-     * marca {@code pagado = true}, no al vencer la ventana. Evita que un cliente que
+     * <p>Compara contra {@code fechaInicioVentana} (HU33): para pedidos no-MP coincide con
+     * {@code fechaExpedicionPedido}; para {@code MERCADO_PAGO} se setea recién cuando el
+     * webhook approved confirma el pago. Pedidos MP con {@code fechaInicioVentana IS NULL}
+     * (sin pagar) quedan excluidos por el filtro IS NOT NULL — evita que un cliente que
      * abandona el Checkout Pro consuma inventario de cocina.</p>
      */
     @Query("""
             SELECT p FROM Pedido p
             WHERE p.pedidoCreadoDesde = :creadoDesde
               AND p.confirmadoCocinaEn IS NULL
-              AND p.fechaExpedicionPedido <= :limite
-              AND NOT (p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO
-                       AND p.pagado = false)
+              AND p.fechaInicioVentana IS NOT NULL
+              AND p.fechaInicioVentana <= :limite
             """)
     List<Pedido> findVentanaExpirada(
             @Param("creadoDesde") PedidoCreadoDesde pedidoCreadoDesde,

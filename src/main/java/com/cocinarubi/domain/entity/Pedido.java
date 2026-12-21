@@ -113,6 +113,15 @@ public class Pedido {
     @Column(name = "confirmado_cocina_en")
     private LocalDateTime confirmadoCocinaEn;
 
+    // Instante en que arranca la ventana de 3 min de edición por parte del cliente.
+    // - Pedidos no-MP: se setea en el save (coincide con fechaExpedicionPedido).
+    // - Pedidos MERCADO_PAGO: NULL al crear, se setea cuando el webhook approved
+    //   confirma el pago (MercadoPagoService.aplicarAprobacionPedido).
+    // El scheduler VentanaConfirmacionScheduler compara contra este campo y
+    // excluye los NULL — pedidos MP sin pagar nunca se bajan a cocina por tiempo.
+    @Column(name = "fecha_inicio_ventana")
+    private LocalDateTime fechaInicioVentana;
+
     // Monto neto recibido por el negocio. Para pedidos no-MP equivale a precioFinalOrden;
     // para MERCADO_PAGO se setea desde el webhook (monto_neto tras comisión de MP).
     // NULL mientras el pago MP no esté aprobado — las queries de caja usan SUM que ignora NULLs.

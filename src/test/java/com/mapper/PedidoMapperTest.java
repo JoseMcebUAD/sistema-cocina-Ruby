@@ -126,4 +126,30 @@ public class PedidoMapperTest {
 
         assertNull(dto.getMontoNetoMp());
     }
+
+    @Test
+    @DisplayName("HU33 - toResponseDTO propaga fechaInicioVentana al DTO")
+    public void toResponseDTO_propagaFechaInicioVentana() {
+        LocalDateTime inicio = LocalDateTime.of(2026, 12, 21, 10, 45);
+        when(pedido.getMetodoPagoPrincipal()).thenReturn(MetodoPago.EFECTIVO);
+        when(pedido.getFechaInicioVentana()).thenReturn(inicio);
+
+        PedidoResponseDTO dto = pedidoMapper.toResponseDTO(pedido);
+
+        assertEquals(inicio, dto.getFechaInicioVentana());
+    }
+
+    @Test
+    @DisplayName("HU33 - toResponseDTO propaga fechaInicioVentana null para MP sin pagar")
+    public void toResponseDTO_fechaInicioVentanaNull_paraMPSinPagar() {
+        when(pedido.getMetodoPagoPrincipal()).thenReturn(MetodoPago.MERCADO_PAGO);
+        when(pedido.getFechaInicioVentana()).thenReturn(null);
+        when(transaccionRepository.findTopByTipoEntidadAndEntidadIdOrderByFechaRegistroDesc(
+                TipoEntidad.PEDIDO, (long) ID_PEDIDO))
+                .thenReturn(Optional.empty());
+
+        PedidoResponseDTO dto = pedidoMapper.toResponseDTO(pedido);
+
+        assertNull(dto.getFechaInicioVentana());
+    }
 }

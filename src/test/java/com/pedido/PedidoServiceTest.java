@@ -631,4 +631,45 @@ public class PedidoServiceTest {
         verify(tarifaEspecialRepository, never()).findByIsActiveTrue();
         System.out.println("[OK] update con tarifa previa inactiva precioFinal=" + actualizado.getPrecioFinalOrden());
     }
+
+    // -------------------------------------------------------------------------
+    // HU33 — fechaInicioVentana: la ventana de edición arranca en tiempos distintos
+    // según el método de pago (ver MercadoPagoService para la rama MP approved).
+    // -------------------------------------------------------------------------
+
+    @Test
+    @DisplayName("HU33 - save con método no-MP setea fechaInicioVentana = fechaExpedicionPedido")
+    void save_noMercadoPago_seteaFechaInicioVentana() {
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.ZERO);
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
+        pedidoService.save(crearDtoMostrador());
+
+        verify(pedidoRepository).saveAndFlush(captor.capture());
+        Pedido guardado = captor.getValue();
+        assertNotNull(guardado.getFechaInicioVentana(),
+                "Pedido EFECTIVO: la ventana arranca al crear");
+        assertEquals(guardado.getFechaExpedicionPedido(), guardado.getFechaInicioVentana(),
+                "Pedido no-MP: fechaInicioVentana debe igualar fechaExpedicionPedido");
+    }
+
+    @Test
+    @DisplayName("HU33 - save con MERCADO_PAGO deja fechaInicioVentana null hasta el webhook")
+    void save_mercadoPago_fechaInicioVentanaNull() {
+        PedidoRequestDTO dto = crearDtoWebDomicilio();
+        dto.setMetodoPagoPrincipal(MetodoPago.MERCADO_PAGO);
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(30));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
+        pedidoService.save(dto);
+
+        verify(pedidoRepository).saveAndFlush(captor.capture());
+        Pedido guardado = captor.getValue();
+        assertNull(guardado.getFechaInicioVentana(),
+                "Pedido MP: ventana queda null hasta que el webhook approved la active");
+        assertNotNull(guardado.getFechaExpedicionPedido(),
+                "fechaExpedicionPedido siempre se setea");
+    }
 }

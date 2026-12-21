@@ -257,6 +257,40 @@ class MercadoPagoServiceTest {
     }
 
     @Test
+    void pagoApproved_seteaFechaInicioVentana_HU33() throws Exception {
+        String paymentId = "55";
+        String secret = "s";
+        String reqId = "rHU33";
+        String sig = firmar(paymentId, reqId, "500", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(55L, "approved", "approved",
+                "PEDIDO_77", new BigDecimal("120.00"), new BigDecimal("115.50"));
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        when(transaccionRepository.findByPaymentId("55")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any())).thenReturn(true);
+
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(77);
+        pedido.setPagado(false);
+        assertNull(pedido.getFechaInicioVentana(),
+                "Precondición: pedido MP arranca sin ventana");
+        when(pedidoRepository.findById(77)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        java.time.LocalDateTime antes = java.time.LocalDateTime.now().minusSeconds(1);
+        service.procesarNotificacion(paymentId, "ts=500,v1=" + sig, reqId);
+        java.time.LocalDateTime despues = java.time.LocalDateTime.now().plusSeconds(1);
+
+        assertNotNull(pedido.getFechaInicioVentana(),
+                "HU33: el webhook approved debe setear fechaInicioVentana");
+        assertTrue(!pedido.getFechaInicioVentana().isBefore(antes)
+                        && !pedido.getFechaInicioVentana().isAfter(despues),
+                "fechaInicioVentana debe caer en el instante del webhook");
+    }
+
+    @Test
     void preferencePedidoConMontoNull_lanza422() {
         com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
         pedido.setIdPedido(42);

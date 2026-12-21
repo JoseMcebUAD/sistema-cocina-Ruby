@@ -70,6 +70,14 @@ public class PedidoResponseDTO {
      * y el cliente puede editarlo; los dashboards de cocina lo ignoran en ese estado.
      */
     private LocalDateTime confirmadoCocinaEn;
+    /**
+     * Instante desde el cual arranca la ventana de 3 min de edición del cliente (HU33).
+     * Para pedidos no-MP coincide con {@code fechaExpedicionPedido}. Para
+     * {@code MERCADO_PAGO} es {@code null} hasta que el webhook approved confirma el
+     * pago, momento en que se setea a {@code NOW()}. La web usa este campo para el
+     * countdown; si llega {@code null} muestra "Esperando confirmación de pago".
+     */
+    private LocalDateTime fechaInicioVentana;
     private String comentario;
     private List<ComidaPedidoResponseDTO> comidas;
     private List<DesayunoPedidoResponseDTO> desayunos;
@@ -180,6 +188,9 @@ public class PedidoResponseDTO {
 
     public LocalDateTime getConfirmadoCocinaEn() { return confirmadoCocinaEn; }
     public void setConfirmadoCocinaEn(LocalDateTime confirmadoCocinaEn) { this.confirmadoCocinaEn = confirmadoCocinaEn; }
+
+    public LocalDateTime getFechaInicioVentana() { return fechaInicioVentana; }
+    public void setFechaInicioVentana(LocalDateTime fechaInicioVentana) { this.fechaInicioVentana = fechaInicioVentana; }
 
     public String getComentario() { return comentario; }
     public void setComentario(String comentario) { this.comentario = comentario; }
