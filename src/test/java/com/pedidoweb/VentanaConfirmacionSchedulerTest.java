@@ -120,18 +120,22 @@ class VentanaConfirmacionSchedulerTest {
     @Test
     void confirmarPedidosVencidos_limiteConsistenteConConstanteDelService() {
         // El scheduler debe usar VENTANA_CONFIRMACION_MINUTOS del service — no
-        // duplicar la constante. Si alguien hard-codea otro valor aqui, el
-        // contador percibido por el cliente no coincide con el real.
+        // duplicar la constante. Usamos un intervalo [esperado-1s, esperado+1s]
+        // en vez de ChronoUnit.MINUTES.between porque este ultimo trunca y
+        // puede dar 2 o 3 en el cruce de un segundo exacto.
         when(pedidoRepository.findVentanaExpirada(eq(PedidoCreadoDesde.WEB), any(LocalDateTime.class)))
                 .thenReturn(List.of());
 
-        LocalDateTime ahora = LocalDateTime.now(Constants.ZONA_MERIDA);
+        LocalDateTime esperado = LocalDateTime.now(Constants.ZONA_MERIDA)
+                .minusMinutes(PedidoWebService.VENTANA_CONFIRMACION_MINUTOS);
         scheduler().confirmarPedidosVencidos();
 
         ArgumentCaptor<LocalDateTime> cap = ArgumentCaptor.forClass(LocalDateTime.class);
         verify(pedidoRepository).findVentanaExpirada(eq(PedidoCreadoDesde.WEB), cap.capture());
-        long minutosRestados = ChronoUnit.MINUTES.between(cap.getValue(), ahora);
-        assertEquals(PedidoWebService.VENTANA_CONFIRMACION_MINUTOS, minutosRestados,
-                "El scheduler debe restar exactamente VENTANA_CONFIRMACION_MINUTOS del NOW");
+        LocalDateTime limite = cap.getValue();
+        long deltaSegundos = Math.abs(ChronoUnit.SECONDS.between(limite, esperado));
+        assertTrue(deltaSegundos <= 1,
+                "El scheduler debe restar exactamente VENTANA_CONFIRMACION_MINUTOS del NOW (delta="
+                        + deltaSegundos + "s)");
     }
 }
