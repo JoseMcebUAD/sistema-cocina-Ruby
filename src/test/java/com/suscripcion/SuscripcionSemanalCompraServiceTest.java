@@ -76,6 +76,22 @@ public class SuscripcionSemanalCompraServiceTest {
                 .build());
     }
 
+    /**
+     * Simula el comportamiento de JPA en save(): asigna id a la entidad y a sus
+     * líneas. Sin esto, toResponseDTO() lanza NPE porque el DTO tiene int
+     * primitivo para los ids y hace unboxing de Integer null.
+     */
+    private void stubSaveConId() {
+        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> {
+            SuscripcionSemanal s = inv.getArgument(0);
+            if (s.getIdSuscripcionSemanal() == null) s.setIdSuscripcionSemanal(1);
+            s.getComidas().forEach(c -> {
+                if (c.getIdSuscripcionSemanalComida() == null) c.setIdSuscripcionSemanalComida(1);
+            });
+            return s;
+        });
+    }
+
     private SuscripcionSemanalCompraRequestDTO dtoCompra() {
         SuscripcionSemanalCompraRequestDTO dto = new SuscripcionSemanalCompraRequestDTO();
         dto.setIdPaqueteTemplate(10);
@@ -122,7 +138,7 @@ public class SuscripcionSemanalCompraServiceTest {
     public void comprarPaquete_calculoFechas_unaSemana() {
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
-        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+        stubSaveConId();
 
         SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
 
@@ -138,7 +154,7 @@ public class SuscripcionSemanalCompraServiceTest {
         template.setDuracionSemanas(2);
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
-        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+        stubSaveConId();
 
         SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
 
@@ -154,7 +170,7 @@ public class SuscripcionSemanalCompraServiceTest {
         template.setFechaInicioOpcional(java.time.LocalDate.of(2026, 1, 10)); // sábado
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
-        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+        stubSaveConId();
 
         SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
 
@@ -173,7 +189,7 @@ public class SuscripcionSemanalCompraServiceTest {
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
                 Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa original")));
-        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+        stubSaveConId();
 
         suscripcionSemanalService.comprarPaquete(dtoCompra());
         verify(suscripcionSemanalRepository).save(captor.capture());
@@ -217,7 +233,7 @@ public class SuscripcionSemanalCompraServiceTest {
     public void comprarPaquete_codigoAutogenerado() {
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
-        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+        stubSaveConId();
 
         SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
 
@@ -236,6 +252,7 @@ public class SuscripcionSemanalCompraServiceTest {
         when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> {
             SuscripcionSemanal s = inv.getArgument(0);
             s.setIdSuscripcionSemanal(42);
+            s.getComidas().forEach(c -> c.setIdSuscripcionSemanalComida(100));
             return s;
         });
 
@@ -261,7 +278,7 @@ public class SuscripcionSemanalCompraServiceTest {
     public void comprarPaquete_identificadorAutomatico() {
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
-        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+        stubSaveConId();
 
         SuscripcionSemanalCompraRequestDTO dto = dtoCompra();
         dto.setIdentificadorCliente(null);
@@ -313,7 +330,7 @@ public class SuscripcionSemanalCompraServiceTest {
 
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
-        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+        stubSaveConId();
 
         SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dto);
 
@@ -337,6 +354,7 @@ public class SuscripcionSemanalCompraServiceTest {
                 .activo(true)
                 .fechaExpiracion(java.time.LocalDate.of(2099, 12, 31))
                 .build();
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(suscripcionSemanalRepository
                 .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
                         eq(99), any(java.time.LocalDate.class)))
@@ -358,7 +376,7 @@ public class SuscripcionSemanalCompraServiceTest {
         // Default del mock devuelve Optional.empty → sin activa.
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
-        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+        stubSaveConId();
 
         SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
 
@@ -378,7 +396,7 @@ public class SuscripcionSemanalCompraServiceTest {
 
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
-        when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> inv.getArgument(0));
+        stubSaveConId();
 
         suscripcionSemanalService.comprarPaquete(dto);
 
