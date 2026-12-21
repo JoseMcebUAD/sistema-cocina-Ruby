@@ -257,10 +257,11 @@ public class MercadoPagoService {
         txn.setMonto(payment.getTransactionAmount());
         BigDecimal comision = calcularComisionVendedor(payment);
         txn.setMontoComision(comision.compareTo(BigDecimal.ZERO) > 0 ? comision : null);
-        // getNetAmount() puede ser null en sandbox o en métodos de pago no liquidados aun;
-        // se calcula como fallback desde fee_details para garantizar que siempre quede guardado.
+        // getNetAmount() puede ser null en sandbox o en pagos no aprobados aun;
+        // el fallback solo aplica en approved porque en pending/rejected MP no liquida todavia.
         BigDecimal neto = payment.getNetAmount();
-        if (neto == null && payment.getTransactionAmount() != null) {
+        if (neto == null && STATUS_APPROVED.equals(payment.getStatus())
+                && payment.getTransactionAmount() != null) {
             neto = payment.getTransactionAmount().subtract(comision);
         }
         txn.setMontoNeto(neto);
