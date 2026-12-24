@@ -474,6 +474,7 @@ class MercadoPagoServiceTest {
         com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
         pedido.setIdPedido(42);
         pedido.setPrecioFinalOrden(null);
+        pedido.setTipoPedido(com.cocinarubi.DBConstants.TipoPedido.DOMICILIO);
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.crearPreferencePedido(pedido));
         assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
@@ -484,6 +485,18 @@ class MercadoPagoServiceTest {
         com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
         pedido.setIdPedido(42);
         pedido.setPrecioFinalOrden(BigDecimal.ZERO);
+        pedido.setTipoPedido(com.cocinarubi.DBConstants.TipoPedido.DOMICILIO);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferencePedido(pedido));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void preferencePedidoConMontoNegativo_lanza422() {
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(42);
+        pedido.setPrecioFinalOrden(new BigDecimal("-50.00"));
+        pedido.setTipoPedido(com.cocinarubi.DBConstants.TipoPedido.DOMICILIO);
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.crearPreferencePedido(pedido));
         assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
@@ -674,6 +687,31 @@ class MercadoPagoServiceTest {
             assertEquals(caso.descripcionEsperada(), desc,
                 "Tipo " + caso.tipo() + " debe producir descripcion: " + caso.descripcionEsperada());
         }
+    }
+
+    @Test
+    void preferencePedidoMostrador_flujoValidoEnService() throws Exception {
+        // MOSTRADOR via MP es un edge case (normalmente se paga en efectivo/tarjeta),
+        // pero el service no lo rechaza; produce descripcion generica como comportamiento documentado.
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(55);
+        pedido.setPrecioFinalOrden(new BigDecimal("40.00"));
+        pedido.setTipoPedido(com.cocinarubi.DBConstants.TipoPedido.MOSTRADOR);
+
+        Preference mockPref = mock(Preference.class);
+        when(mockPref.getId()).thenReturn("pref-55");
+        when(mockPref.getInitPoint()).thenReturn("https://mp.com/init");
+        when(mockPref.getSandboxInitPoint()).thenReturn("https://sandbox.mp.com/init");
+        doReturn(mockPreferenceClient).when(service).newPreferenceClient();
+        ArgumentCaptor<PreferenceRequest> captor = ArgumentCaptor.forClass(PreferenceRequest.class);
+        when(mockPreferenceClient.create(captor.capture())).thenReturn(mockPref);
+        when(mpProperties.getBackUrlBase()).thenReturn("");
+        when(mpProperties.getNotificationUrl()).thenReturn("");
+
+        service.crearPreferencePedido(pedido);
+
+        assertEquals("Pago de orden de alimentos",
+                captor.getValue().getItems().get(0).getDescription());
     }
 
     // --- helpers ---
