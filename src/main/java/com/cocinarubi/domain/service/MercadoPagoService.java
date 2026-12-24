@@ -2,6 +2,7 @@ package com.cocinarubi.domain.service;
 
 import com.cocinarubi.Constants;
 import com.cocinarubi.DBConstants.MetodoPago;
+import com.cocinarubi.DBConstants.TipoPedido;
 import com.cocinarubi.config.MercadoPagoProperties;
 import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
 import com.cocinarubi.dao.PedidoRepository;
@@ -117,7 +118,11 @@ public class MercadoPagoService {
 
         String externalReference = EXTERNAL_REF_PEDIDO + pedido.getIdPedido();
         String titulo = "Cocina Rubí – Pedido #" + pedido.getIdPedido();
-        String descripcion = "Pago de orden de alimentos a domicilio";
+        String descripcion = switch (pedido.getTipoPedido()) {
+            case DOMICILIO -> "Entrega a domicilio";
+            case PICK_UP   -> "Para recoger en sucursal";
+            case MOSTRADOR -> "Pago de orden de alimentos";
+        };
         return crearPreference(externalReference, titulo, descripcion, monto);
     }
 

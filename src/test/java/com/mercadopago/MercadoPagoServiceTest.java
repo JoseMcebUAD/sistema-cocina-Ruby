@@ -586,6 +586,7 @@ class MercadoPagoServiceTest {
         com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
         pedido.setIdPedido(7);
         pedido.setPrecioFinalOrden(new BigDecimal("118.00"));
+        pedido.setTipoPedido(com.cocinarubi.DBConstants.TipoPedido.DOMICILIO);
 
         Preference mockPref = mock(Preference.class);
         when(mockPref.getId()).thenReturn("pref-7");
@@ -609,6 +610,7 @@ class MercadoPagoServiceTest {
         com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
         pedido.setIdPedido(7);
         pedido.setPrecioFinalOrden(new BigDecimal("118.00"));
+        pedido.setTipoPedido(com.cocinarubi.DBConstants.TipoPedido.DOMICILIO);
 
         Preference mockPref = mock(Preference.class);
         when(mockPref.getId()).thenReturn("pref-7");
@@ -627,6 +629,40 @@ class MercadoPagoServiceTest {
         String titulo = req.getItems().get(0).getTitle();
         assertTrue(titulo.contains("Rubí"), "El titulo debe contener acento: " + titulo);
         assertNotNull(req.getItems().get(0).getDescription());
+    }
+
+    @Test
+    void crearPreferencePedido_descripcionSegunTipoPedido() throws Exception {
+        Preference mockPref = mock(Preference.class);
+        when(mockPref.getId()).thenReturn("pref-x");
+        when(mockPref.getInitPoint()).thenReturn("https://mp.com/init");
+        when(mockPref.getSandboxInitPoint()).thenReturn("https://sandbox.mp.com/init");
+        doReturn(mockPreferenceClient).when(service).newPreferenceClient();
+        when(mpProperties.getBackUrlBase()).thenReturn("");
+        when(mpProperties.getNotificationUrl()).thenReturn("");
+
+        record Caso(com.cocinarubi.DBConstants.TipoPedido tipo, String descripcionEsperada) {}
+        var casos = List.of(
+            new Caso(com.cocinarubi.DBConstants.TipoPedido.DOMICILIO, "Entrega a domicilio"),
+            new Caso(com.cocinarubi.DBConstants.TipoPedido.PICK_UP,   "Para recoger en sucursal"),
+            new Caso(com.cocinarubi.DBConstants.TipoPedido.MOSTRADOR, "Pago de orden de alimentos")
+        );
+
+        for (var caso : casos) {
+            com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+            pedido.setIdPedido(99);
+            pedido.setPrecioFinalOrden(new BigDecimal("50.00"));
+            pedido.setTipoPedido(caso.tipo());
+
+            ArgumentCaptor<PreferenceRequest> captor = ArgumentCaptor.forClass(PreferenceRequest.class);
+            when(mockPreferenceClient.create(captor.capture())).thenReturn(mockPref);
+
+            service.crearPreferencePedido(pedido);
+
+            String desc = captor.getValue().getItems().get(0).getDescription();
+            assertEquals(caso.descripcionEsperada(), desc,
+                "Tipo " + caso.tipo() + " debe producir descripcion: " + caso.descripcionEsperada());
+        }
     }
 
     // --- helpers ---
