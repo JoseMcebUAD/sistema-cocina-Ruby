@@ -490,6 +490,17 @@ class MercadoPagoServiceTest {
     }
 
     @Test
+    void preferencePedidoConTipoPedidoNull_lanza422() {
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(42);
+        pedido.setPrecioFinalOrden(new BigDecimal("80.00"));
+        // tipoPedido queda null — el service debe fallar con mensaje util, no con NPE
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferencePedido(pedido));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
     void paymentIdNoNumerico_lanza400() {
         when(mpProperties.getWebhookSecret()).thenReturn("s");
         String sig = firmar("abc", "r1", "100", "s");

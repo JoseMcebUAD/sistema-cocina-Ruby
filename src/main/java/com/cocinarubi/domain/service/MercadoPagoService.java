@@ -116,8 +116,12 @@ public class MercadoPagoService {
                     HttpStatus.UNPROCESSABLE_ENTITY);
         }
 
+        if (pedido.getTipoPedido() == null) {
+            throw new BusinessException("El pedido no tiene tipo definido", HttpStatus.UNPROCESSABLE_ENTITY);
+        }
         String externalReference = EXTERNAL_REF_PEDIDO + pedido.getIdPedido();
         String titulo = "Cocina Rubí – Pedido #" + pedido.getIdPedido();
+        // Switch exhaustivo: el compilador falla si se agrega un valor a TipoPedido sin cubrir aqui
         String descripcion = switch (pedido.getTipoPedido()) {
             case DOMICILIO -> "Entrega a domicilio";
             case PICK_UP   -> "Para recoger en sucursal";
