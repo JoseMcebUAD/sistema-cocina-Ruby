@@ -29,10 +29,10 @@ public interface IClienteWebService {
     Page<PedidoResponseDTO> ultimosPedidos(String uuidCliente, Pageable pageable);
 
     /**
-     * Historial combinado para un cliente autenticado: incluye pedidos del dispositivo
-     * actual y de todos los dispositivos previos cuya cuenta ya fue reclamada.
+     * Historial combinado paginado para un cliente con cuenta: incluye pedidos del
+     * dispositivo actual y de todos los dispositivos previos cuya cuenta fue reclamada.
      */
-    List<PedidoResponseDTO> ultimosPedidosCuenta(String uuidCliente, Integer idUsuarioWeb);
+    Page<PedidoResponseDTO> ultimosPedidosCuenta(String uuidCliente, Integer idUsuarioWeb, Pageable pageable);
 
     /**
      * Publica {@link com.cocinarubi.event.web.AsociarPedidosEvent} para que los pedidos

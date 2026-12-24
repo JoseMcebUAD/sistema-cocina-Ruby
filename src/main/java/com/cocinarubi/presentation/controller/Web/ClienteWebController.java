@@ -156,9 +156,8 @@ public class ClienteWebController {
         return ResponseEntity.ok(ApiResponse.exito(200, mensaje, rutas));
     }
 
-    // Retorna el historial paginado de pedidos del cliente autenticado (resuelto desde el session token)
-    // TODO HU22/HU23: cuando el cliente tenga cuenta (idUsuarioWeb != null), llamar a
-    //   ultimosPedidosCuenta(uuid, idUsuarioWeb) para devolver el historial combinado.
+    // Retorna el historial paginado del cliente. Si el dispositivo tiene cuenta vinculada,
+    // ClienteWebService devuelve el historial combinado de todos sus dispositivos.
     @Operation(
             summary = "Historial paginado de pedidos del cliente",
             description = "Parametros: page (default 0, min 0), size (default 10, min 1, max 100). Orden: fecha de expedicion descendente."

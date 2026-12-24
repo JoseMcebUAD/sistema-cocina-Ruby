@@ -161,17 +161,38 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
                                   @Param("idUsuarioWeb") Integer idUsuarioWeb);
 
     /**
-     * Historial combinado: retorna pedidos del dispositivo O de la cuenta (para clientes ya registrados).
-     * Usar {@code DISTINCT} para evitar duplicados si un pedido coincide en ambas columnas.
+     * Historial combinado paginado: retorna pedidos del dispositivo O de la cuenta
+     * (para clientes ya registrados). {@code DISTINCT} evita duplicados si un pedido
+     * coincide en ambas columnas. La {@code countQuery} se declara explícitamente
+     * porque Spring Data no puede derivarla desde un SELECT DISTINCT con ORDER BY.
      */
-    @Query("""
+    @Query(value = """
             SELECT DISTINCT p FROM Pedido p
             WHERE p.uuidCliente = :uuidCliente OR p.idUsuarioWeb = :idUsuarioWeb
-            ORDER BY p.fechaExpedicionPedido DESC
+            ORDER BY p.fechaExpedicionPedido DESC, p.idPedido DESC
+            """,
+           countQuery = """
+            SELECT COUNT(DISTINCT p) FROM Pedido p
+            WHERE p.uuidCliente = :uuidCliente OR p.idUsuarioWeb = :idUsuarioWeb
             """)
-    List<Pedido> findPorUuidClienteOIdUsuarioWeb(@Param("uuidCliente") String uuidCliente,
+    Page<Pedido> findPorUuidClienteOIdUsuarioWeb(@Param("uuidCliente") String uuidCliente,
                                                   @Param("idUsuarioWeb") Integer idUsuarioWeb,
                                                   Pageable pageable);
+
+    /**
+     * Busca el primer {@code idUsuarioWeb} no nulo ligado a este dispositivo.
+     * Permite que {@code ClienteWebService} detecte si el cliente ya tiene cuenta
+     * sin necesidad de guardar el vínculo en la entidad {@code Cliente}: basta con
+     * que algún pedido del uuid haya sido reclamado por una cuenta via
+     * {@code AsociarPedidosEvent}. Pageable se usa solo para limitar a 1 fila.
+     */
+    @Query("""
+            SELECT p.idUsuarioWeb FROM Pedido p
+            WHERE p.uuidCliente = :uuidCliente AND p.idUsuarioWeb IS NOT NULL
+            ORDER BY p.idPedido DESC
+            """)
+    List<Integer> findIdUsuarioWebByUuidCliente(@Param("uuidCliente") String uuidCliente,
+                                                Pageable pageable);
 
     @Query("""
             SELECT p FROM Pedido p

@@ -46,7 +46,7 @@ import java.util.UUID;
 @Service
 public class ClienteWebService implements IClienteWebService {
 
-    private static final int HISTORIAL_MAXIMO = 10;
+    private static final int LOOKUP_LIMIT = 1;
 
     private final ClienteRepository clienteRepository;
     private final RutaRepository rutaRepository;
@@ -167,28 +167,38 @@ public class ClienteWebService implements IClienteWebService {
                 .toList();
     }
 
+    /**
+     * Historial paginado del cliente. Si el dispositivo ya tiene una cuenta vinculada
+     * (detectado vía el primer pedido con idUsuarioWeb no nulo), delega a la consulta
+     * combinada que incluye todos los dispositivos de la cuenta; si no, usa solo el uuid.
+     * La detección no requiere migración: aprovecha que AsociarPedidosEvent ya escribió
+     * idUsuarioWeb en los pedidos anteriores del dispositivo.
+     */
     @Override
     @Transactional(readOnly = true)
     public Page<PedidoResponseDTO> ultimosPedidos(String uuidCliente, Pageable pageable) {
+        // PedidoRepository: busca el primer pedido del dispositivo con idUsuarioWeb no nulo
+        List<Integer> ids = pedidoRepository.findIdUsuarioWebByUuidCliente(
+                uuidCliente, PageRequest.of(0, LOOKUP_LIMIT));
+        if (!ids.isEmpty()) {
+            return ultimosPedidosCuenta(uuidCliente, ids.get(0), pageable);
+        }
         return pedidoRepository
                 .findPorUuidClientePaginado(uuidCliente, pageable)
                 .map(pedidoMapper::toResponseDTO);
     }
 
     /**
-     * Historial combinado: pedidos del dispositivo actual más los de cualquier dispositivo
-     * previo cuyos pedidos ya fueron reclamados por esta cuenta.
-     * Usa la query OR para unir ambas vistas sin duplicados.
+     * Historial combinado paginado: pedidos del dispositivo actual más los de cualquier
+     * dispositivo previo cuyos pedidos ya fueron reclamados por esta cuenta.
      */
     @Override
     @Transactional(readOnly = true)
-    public List<PedidoResponseDTO> ultimosPedidosCuenta(String uuidCliente, Integer idUsuarioWeb) {
+    public Page<PedidoResponseDTO> ultimosPedidosCuenta(String uuidCliente, Integer idUsuarioWeb,
+                                                        Pageable pageable) {
         return pedidoRepository
-                .findPorUuidClienteOIdUsuarioWeb(uuidCliente, idUsuarioWeb,
-                        PageRequest.of(0, HISTORIAL_MAXIMO))
-                .stream()
-                .map(pedidoMapper::toResponseDTO)
-                .toList();
+                .findPorUuidClienteOIdUsuarioWeb(uuidCliente, idUsuarioWeb, pageable)
+                .map(pedidoMapper::toResponseDTO);
     }
 
     /**
