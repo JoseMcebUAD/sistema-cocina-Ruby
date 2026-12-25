@@ -830,4 +830,24 @@ public class ClienteWebRestTest {
 
         System.out.println("[OK] cliente con cuenta recibio size=" + sizeEfectivo + " sin cap");
     }
+
+    @Test
+    @Order(25)
+    @DisplayName("GET /web/pedidos?size=0 y size=-1 - @Min(1) debe responder 400 (CARD-101)")
+    public void ultimosPedidos_sizeInvalido_responde400() {
+        // Protege contra regresion: si @Min(1) se elimina del controlador,
+        // size=0 llegaria al service y Math.min(0, 5) pasaria 0 al repository,
+        // que podria lanzar una excepcion opaca o devolver una pagina vacia sin aviso.
+        ResponseEntity<String> resp0 = restTemplate.exchange(
+                "/web/pedidos?size=0", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class);
+        assertEquals(HttpStatus.BAD_REQUEST, resp0.getStatusCode(),
+                "?size=0 debe rechazarse con 400 por @Min(1). Body: " + resp0.getBody());
+
+        ResponseEntity<String> respNeg = restTemplate.exchange(
+                "/web/pedidos?size=-1", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class);
+        assertEquals(HttpStatus.BAD_REQUEST, respNeg.getStatusCode(),
+                "?size=-1 debe rechazarse con 400 por @Min(1). Body: " + respNeg.getBody());
+
+        System.out.println("[OK] size=0 y size=-1 reciben 400");
+    }
 }
