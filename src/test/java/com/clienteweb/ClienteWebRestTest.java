@@ -34,6 +34,7 @@ public class ClienteWebRestTest {
 
     private String sessionToken;
     private int testProductoId;
+    private int testComidaId;
     private int createdPedidoId;
 
     // Cuenta web de prueba para los tests de login (HU23)
@@ -70,6 +71,25 @@ public class ClienteWebRestTest {
         );
         testProductoId = mapper.readTree(productoResp.getBody()).get("data").get("idProductoCocina").asInt();
         System.out.println("[SETUP] testProductoId=" + testProductoId);
+
+        // Comida mínima para el test de complementos vacíos en canal WEB (card-114)
+        String comidaJson = """
+                {
+                  "uuidComida": "web-test-comida-sin-comp",
+                  "nombreComida": "Comida Web Test Sin Complementos",
+                  "descripcion": "Para probar complementos:[] en canal WEB",
+                  "precioMedia": 60.00,
+                  "precioEntera": 90.00,
+                  "estatus": "DISPONIBLE",
+                  "destacado": false,
+                  "limiteComplemento": 3,
+                  "tipoComida": "FIJA"
+                }
+                """;
+        ResponseEntity<String> comidaResp = restTemplate.exchange(
+                "/comida", HttpMethod.POST, new HttpEntity<>(comidaJson, adminHeaders), String.class);
+        testComidaId = mapper.readTree(comidaResp.getBody()).get("data").get("idComida").asInt();
+        System.out.println("[SETUP] testComidaId=" + testComidaId);
     }
 
     @AfterAll
@@ -80,6 +100,10 @@ public class ClienteWebRestTest {
         }
         if (testProductoId > 0) {
             restTemplate.exchange("/producto-cocina/" + testProductoId, HttpMethod.DELETE,
+                    new HttpEntity<>(adminHeaders), String.class);
+        }
+        if (testComidaId > 0) {
+            restTemplate.exchange("/comida/" + testComidaId, HttpMethod.DELETE,
                     new HttpEntity<>(adminHeaders), String.class);
         }
         System.out.println("[TEARDOWN] datos de prueba eliminados");
@@ -849,5 +873,40 @@ public class ClienteWebRestTest {
                 "?size=-1 debe rechazarse con 400 por @Min(1). Body: " + respNeg.getBody());
 
         System.out.println("[OK] size=0 y size=-1 reciben 400");
+    }
+
+    @Test
+    @Order(26)
+    @DisplayName("POST /web/pedidos - comida con complementos:[] retorna 201 — canal WEB (CA3 card-114)")
+    public void crearPedido_web_comidaSinComplementos_retorna201() throws Exception {
+        // Junta 22-dic: no seleccionar complementos es válido también en el canal WEB.
+        // El canal WEB calcula el precio desde el catálogo, no desde precioUnitario.
+        String json = """
+                {
+                  "metodoPagoPrincipal": "EFECTIVO",
+                  "tipoPedido": "PICK_UP",
+                  "pedidoCreadoDesde": "WEB",
+                  "pagoClientePrincipal": 90.00,
+                  "uuidCliente": "%s",
+                  "nombreCliente": "Cliente Web Test Sin Complementos",
+                  "comidas": [
+                    {"idComida": %d, "tamanoPorcion": "ENTERA", "complementos": []}
+                  ],
+                  "desayunos": [], "basicos": [], "productosCocina": [], "combos": [],
+                  "saltarConfirmacion": true
+                }
+                """.formatted(uuidCliente, testComidaId);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/pedidos", HttpMethod.POST, new HttpEntity<>(json, webHeaders), String.class);
+
+        assertEquals(HttpStatus.CREATED, response.getStatusCode(),
+                "POST /web/pedidos con comida + complementos:[] falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        int pedidoId = data.get("idPedido").asInt();
+        assertTrue(pedidoId > 0, "idPedido inválido. Body: " + response.getBody());
+        // Auto-limpia: este test crea su propio pedido y lo elimina al terminar
+        restTemplate.exchange("/pedido/" + pedidoId, HttpMethod.DELETE, new HttpEntity<>(adminHeaders), String.class);
+        System.out.println("[OK] ST-CARD114 canal WEB complementos:[] → 201 | id=" + pedidoId);
     }
 }
