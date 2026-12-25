@@ -800,8 +800,9 @@ public class ClienteWebRestTest {
         assertEquals(HttpStatus.OK, response.getStatusCode(),
                 "GET /web/pedidos debe responder 200. Body: " + response.getBody());
 
-        JsonNode data = mapper.readTree(response.getBody()).path("datos");
-        int sizeEfectivo = data.path("size").asInt(-1);
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no esta en la respuesta: " + response.getBody());
+        int sizeEfectivo = data.get("size").asInt(-1);
         // El backend debe haber capado el pageable a MAX_SIZE_ANONIMO=5 sin importar ?size=100
         assertTrue(sizeEfectivo <= 5,
                 "Un dispositivo anonimo no puede recibir mas de 5 registros por pagina. size=" + sizeEfectivo);
@@ -820,8 +821,9 @@ public class ClienteWebRestTest {
         assertEquals(HttpStatus.OK, response.getStatusCode(),
                 "GET /web/pedidos debe responder 200. Body: " + response.getBody());
 
-        JsonNode data = mapper.readTree(response.getBody()).path("datos");
-        int sizeEfectivo = data.path("size").asInt(-1);
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no esta en la respuesta: " + response.getBody());
+        int sizeEfectivo = data.get("size").asInt(-1);
         // El cap de 5 NO debe aplicar a usuarios con cuenta; size=100 debe pasar intacto
         assertEquals(100, sizeEfectivo,
                 "Un cliente con cuenta debe poder solicitar size=100 sin que se cape. size=" + sizeEfectivo);
