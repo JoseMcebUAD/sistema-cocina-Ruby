@@ -54,4 +54,11 @@ public class ClienteCuentaWeb {
 
     @Column(name = "fecha_actualizacion")
     private LocalDateTime fechaActualizacion;
+
+    /** Hash SHA-256 del token de reset (el plano solo viaja por email). */
+    @Column(name = "reset_token_hash", length = 255)
+    private String resetTokenHash;
+
+    @Column(name = "reset_token_expiracion")
+    private LocalDateTime resetTokenExpiracion;
 }
