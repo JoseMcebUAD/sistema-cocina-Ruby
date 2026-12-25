@@ -30,10 +30,12 @@ import com.cocinarubi.domain.entity.ProductoCocinaPedido;
 import com.cocinarubi.domain.entity.RegistroCliente;
 import com.cocinarubi.domain.entity.Ruta;
 import com.cocinarubi.exception.BusinessException;
+import com.cocinarubi.domain.entity.SwapComplementoComidaPedido;
 import com.cocinarubi.presentation.dto.request.BasicoPedidoDTO;
 import com.cocinarubi.presentation.dto.request.BasicoPedidoExtraDTO;
 import com.cocinarubi.presentation.dto.request.ComidaPedidoDTO;
 import com.cocinarubi.presentation.dto.request.ComplementoPedidoDTO;
+import com.cocinarubi.presentation.dto.request.ComplementoSwapPedidoDTO;
 import com.cocinarubi.presentation.dto.request.DesayunoPedidoDTO;
 import com.cocinarubi.presentation.dto.request.ComboPedidoDTO;
 import com.cocinarubi.presentation.dto.request.PedidoDomicilioCocinaDTO;
@@ -170,6 +172,7 @@ public class CatalogoPedidoService {
                     .nota(normalizarNota(linea.getNota()))
                     .build();
             agregarComplementosConLimite(item, linea.getComplementos(), comida.getLimiteComplemento());
+            procesarSwaps(item, linea.getSwaps(), comida);
             pedido.addComidaPedido(item);
         }
     }
@@ -263,6 +266,48 @@ public class CatalogoPedidoService {
                     .complemento(complemento)
                     .precioUnitario(precio)
                     .orden(i + 1)
+                    .build());
+        }
+    }
+
+    /**
+     * Valida y persiste los swaps de complementos predeterminados solicitados por el cliente.
+     *
+     * <p>Precondición: la comida debe tener {@code permiteSwapPredeterminados = true}.
+     * Si llegan swaps para una comida sin el flag activo se rechaza con 400.
+     * Para cada swap se valida que el complemento original y el elegido existan y pertenezcan
+     * al mismo {@code grupoComplemento}; en caso contrario se rechaza con 422.
+     * El precio registrado es el snapshot de {@code precioExtra} del complemento elegido.</p>
+     */
+    private void procesarSwaps(ComidaPedido item, List<ComplementoSwapPedidoDTO> swapDtos, Comida comida) {
+        if (swapDtos == null || swapDtos.isEmpty()) return;
+
+        if (!comida.isPermiteSwapPredeterminados()) {
+            throw new BusinessException(
+                    "La comida '" + comida.getNombreComida() + "' no permite cambio de complementos predeterminados.",
+                    HttpStatus.BAD_REQUEST);
+        }
+
+        for (ComplementoSwapPedidoDTO dto : swapDtos) {
+            Complemento original = complementoService.findById(dto.getIdComplementoPredeterminado());
+            Complemento elegido  = complementoService.findById(dto.getIdComplementoElegido());
+
+            String grupoOriginal = original.getGrupoComplemento();
+            String grupoElegido  = elegido.getGrupoComplemento();
+
+            if (grupoOriginal == null || !grupoOriginal.equals(grupoElegido)) {
+                throw new BusinessException(
+                        "El complemento elegido '" + elegido.getNombreComplemento()
+                                + "' no pertenece al mismo grupo que '"
+                                + original.getNombreComplemento() + "'.",
+                        HttpStatus.UNPROCESSABLE_ENTITY);
+            }
+
+            BigDecimal precioSwap = elegido.getPrecioExtra() != null ? elegido.getPrecioExtra() : BigDecimal.ZERO;
+            item.addSwap(SwapComplementoComidaPedido.builder()
+                    .complementoOriginal(original)
+                    .complementoElegido(elegido)
+                    .precioUnitario(precioSwap)
                     .build());
         }
     }
@@ -482,6 +527,10 @@ public class CatalogoPedidoService {
             total = total.add(precioComida);
             for (ComplementoComidaPedido ccp : cp.getComplementos()) {
                 total = total.add(ccp.getPrecioUnitario());
+            }
+            // Swaps de complementos predeterminados: precio adicional del complemento elegido
+            for (SwapComplementoComidaPedido swap : cp.getSwaps()) {
+                total = total.add(swap.getPrecioUnitario());
             }
         }
         for (DesayunoPedido dp : pedido.getDesayunosPedido()) {
