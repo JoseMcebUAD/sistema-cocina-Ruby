@@ -86,8 +86,17 @@ public class ComidaPedido {
     @OrderBy("orden ASC")
     private List<ComplementoComidaPedido> complementos = new ArrayList<>();
 
+    @Builder.Default
+    @OneToMany(mappedBy = "comidaPedido", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    private List<SwapComplementoComidaPedido> swaps = new ArrayList<>();
+
     public void addComplemento(ComplementoComidaPedido complemento) {
         complemento.setComidaPedido(this);
         this.complementos.add(complemento);
+    }
+
+    public void addSwap(SwapComplementoComidaPedido swap) {
+        swap.setComidaPedido(this);
+        this.swaps.add(swap);
     }
 }
