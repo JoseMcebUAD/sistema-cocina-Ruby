@@ -47,6 +47,7 @@ import java.util.UUID;
 public class ClienteWebService implements IClienteWebService {
 
     private static final int LOOKUP_LIMIT = 1;
+    private static final int MAX_SIZE_ANONIMO = 5;
 
     private final ClienteRepository clienteRepository;
     private final RutaRepository rutaRepository;
@@ -173,6 +174,9 @@ public class ClienteWebService implements IClienteWebService {
      * combinada que incluye todos los dispositivos de la cuenta; si no, usa solo el uuid.
      * La detección no requiere migración: aprovecha que AsociarPedidosEvent ya escribió
      * idUsuarioWeb en los pedidos anteriores del dispositivo.
+     * Para dispositivos anónimos el size efectivo se limita a MAX_SIZE_ANONIMO
+     * independientemente del valor solicitado, para que la restricción no pueda
+     * bypassearse llamando directamente al endpoint con ?size=100.
      */
     @Override
     @Transactional(readOnly = true)
@@ -183,8 +187,12 @@ public class ClienteWebService implements IClienteWebService {
         if (!ids.isEmpty()) {
             return ultimosPedidosCuenta(uuidCliente, ids.get(0), pageable);
         }
+        // Dispositivo anónimo: cap silencioso a MAX_SIZE_ANONIMO
+        Pageable pageableAnonimo = PageRequest.of(
+                pageable.getPageNumber(),
+                Math.min(pageable.getPageSize(), MAX_SIZE_ANONIMO));
         return pedidoRepository
-                .findPorUuidClientePaginado(uuidCliente, pageable)
+                .findPorUuidClientePaginado(uuidCliente, pageableAnonimo)
                 .map(pedidoMapper::toResponseDTO);
     }
 

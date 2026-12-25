@@ -764,4 +764,68 @@ public class ClienteWebRestTest {
 
         System.out.println("[OK] logout invalida el token y la sesion se puede reabrir");
     }
+
+    @Test
+    @Order(23)
+    @DisplayName("GET /web/pedidos?size=100 - Dispositivo anonimo recibe maximo 5 elementos (CARD-101)")
+    public void ultimosPedidos_anonimo_sizeCapadoA5() throws Exception {
+        // UUID fresco sin cuenta registrada — entra por la rama anonima del service
+        String uuidAnonimo = UUID.randomUUID().toString();
+        String sesionJson = """
+                {
+                  "uuidCliente": "%s",
+                  "userAgent": "Mozilla/5.0 Test anonimo",
+                  "screenWidth": 1280,
+                  "screenHeight": 800,
+                  "timezone": "America/Merida",
+                  "language": "es-MX",
+                  "colorDepth": 24,
+                  "ipAddress": "127.0.0.1"
+                }
+                """.formatted(uuidAnonimo);
+        ResponseEntity<String> sesionResp = restTemplate.exchange(
+                "/web/sesion", HttpMethod.POST, new HttpEntity<>(sesionJson, emptyHeaders), String.class);
+        assertEquals(HttpStatus.OK, sesionResp.getStatusCode(),
+                "Sesion anonima fallida. Body: " + sesionResp.getBody());
+
+        String token = extraerCookieDeLista(sesionResp, "session_token");
+        assertNotNull(token, "POST /web/sesion debe emitir session_token");
+
+        HttpHeaders headersAnonimo = new HttpHeaders();
+        headersAnonimo.setBearerAuth(token);
+        headersAnonimo.add("X-Fingerprint", "test-fp-anonimo-cap");
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/pedidos?size=100", HttpMethod.GET, new HttpEntity<>(headersAnonimo), String.class);
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "GET /web/pedidos debe responder 200. Body: " + response.getBody());
+
+        JsonNode data = mapper.readTree(response.getBody()).path("datos");
+        int sizeEfectivo = data.path("size").asInt(-1);
+        // El backend debe haber capado el pageable a MAX_SIZE_ANONIMO=5 sin importar ?size=100
+        assertTrue(sizeEfectivo <= 5,
+                "Un dispositivo anonimo no puede recibir mas de 5 registros por pagina. size=" + sizeEfectivo);
+
+        System.out.println("[OK] anonimo con size=100 recibio size=" + sizeEfectivo + " (cap=5)");
+    }
+
+    @Test
+    @Order(24)
+    @DisplayName("GET /web/pedidos?size=100 - Cliente con cuenta puede pedir hasta 100 (CARD-101)")
+    public void ultimosPedidos_conCuenta_puedeUsarSize100() throws Exception {
+        // webHeaders pertenece al uuidCliente que hizo login en @Order(13),
+        // por lo que ya tiene cuenta vinculada y debe entrar por la rama con cuenta.
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/pedidos?size=100", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class);
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "GET /web/pedidos debe responder 200. Body: " + response.getBody());
+
+        JsonNode data = mapper.readTree(response.getBody()).path("datos");
+        int sizeEfectivo = data.path("size").asInt(-1);
+        // El cap de 5 NO debe aplicar a usuarios con cuenta; size=100 debe pasar intacto
+        assertEquals(100, sizeEfectivo,
+                "Un cliente con cuenta debe poder solicitar size=100 sin que se cape. size=" + sizeEfectivo);
+
+        System.out.println("[OK] cliente con cuenta recibio size=" + sizeEfectivo + " sin cap");
+    }
 }
