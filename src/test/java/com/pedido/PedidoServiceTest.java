@@ -708,7 +708,11 @@ public class PedidoServiceTest {
     @DisplayName("HU33 - save con método no-MP setea fechaInicioVentana = fechaExpedicionPedido")
     void save_noMercadoPago_seteaFechaInicioVentana() {
         when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.ZERO);
-        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(inv -> {
+            Pedido p = inv.getArgument(0);
+            p.setIdPedido(10);
+            return p;
+        });
 
         ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
         pedidoService.save(crearDtoMostrador());
@@ -759,7 +763,11 @@ public class PedidoServiceTest {
         PedidoRequestDTO dto = crearDtoWebDomicilio();
         dto.setMetodoPagoPrincipal(MetodoPago.MERCADO_PAGO);
         when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(30));
-        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(inv -> {
+            Pedido p = inv.getArgument(0);
+            p.setIdPedido(10);
+            return p;
+        });
 
         ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
         pedidoService.save(dto);
