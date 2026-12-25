@@ -23,6 +23,8 @@ import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.ResetPasswordWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
 import com.cocinarubi.util.HashUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -49,6 +51,7 @@ import java.util.UUID;
 @Service
 public class ClienteWebService implements IClienteWebService {
 
+    private static final Logger log = LoggerFactory.getLogger(ClienteWebService.class);
     private static final int LOOKUP_LIMIT = 1;
     private static final int MAX_SIZE_ANONIMO = 5;
 
@@ -408,9 +411,15 @@ public class ClienteWebService implements IClienteWebService {
         cuenta.setResetTokenExpiracion(LocalDateTime.now().plusHours(1));
         cuentaClienteWebRepository.save(cuenta);
 
-        // Envía el token plano como query param; en BD solo vive el hash
+        // Envía el token plano como query param; en BD solo vive el hash.
+        // El envío es best-effort: si el SMTP falla se loguea pero no se relanza,
+        // preservando la promesa de responder siempre 200 sin revelar si el correo existe.
         String link = frontendBaseUrl + "/reset-password?token=" + tokenPlano;
-        correoService.enviarResetPassword(correo, link);
+        try {
+            correoService.enviarResetPassword(correo, link);
+        } catch (Exception e) {
+            log.warn("No se pudo enviar el correo de reset a {}: {}", correo, e.getMessage());
+        }
     }
 
     /**

@@ -332,4 +332,22 @@ public class ClienteWebServiceTest {
         assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus(),
                 "Un token expirado debe lanzar 422, no 400");
     }
+
+    @Test
+    @DisplayName("CA5: SMTP caído → solicitarRecuperacion completa sin lanzar excepción (promesa de siempre 200)")
+    void solicitarRecuperacion_smtpCaido_noLanzaExcepcion() {
+        ClienteCuentaWeb cuenta = cuentaSinTelefono();
+        when(cuentaClienteWebRepository.findByCorreo("test@test.com"))
+                .thenReturn(Optional.of(cuenta));
+        when(cuentaClienteWebRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        doThrow(new RuntimeException("SMTP connection refused"))
+                .when(correoService).enviarResetPassword(anyString(), anyString());
+
+        // El método no debe propagar la excepción: CA5 promete responder siempre 200
+        assertDoesNotThrow(() -> service.solicitarRecuperacion("test@test.com"),
+                "Un fallo de SMTP no debe propagarse como excepción al controlador");
+
+        // El token debe haberse guardado aunque el correo haya fallado
+        verify(cuentaClienteWebRepository).save(any());
+    }
 }
