@@ -754,6 +754,66 @@ public class CatalogoPedidoServiceTest {
         System.out.println("[OK] HU-10 edición 12→5 comidas: total 420→225, tipoDescuento=null");
     }
 
+    // ── Tests HU36: grupoComplemento / permiteSwapPredeterminados ────────────────
+
+    /**
+     * Fija que grupoComplemento es metadata de presentación: el backend valida el
+     * precio del complemento swapeado con las mismas reglas que cualquier otro,
+     * sin importar si la comida tiene permiteSwapPredeterminados=true.
+     * El swap lo gestiona el front: el DTO que llega al servidor es una lista normal.
+     */
+    @Test
+    @DisplayName("HU36: complemento con grupoComplemento sigue el flujo normal de precio")
+    public void agregarComidas_complementoConGrupo_validaPrecioComoSiemple() {
+        Comida comidaConSwap = comida(2);
+        comidaConSwap.setPermiteSwapPredeterminados(true);
+
+        Complemento compConGrupo = complemento(10, false, BigDecimal.valueOf(8));
+        compConGrupo.setGrupoComplemento("acompañamiento");
+
+        when(comidaService.findById(1)).thenReturn(comidaConSwap);
+        when(complementoService.findById(10)).thenReturn(compConGrupo);
+
+        Pedido pedido = Pedido.builder().build();
+        // límite=2, 1 no-cobrar → dentro del límite → precio=0, sin error
+        assertDoesNotThrow(() ->
+                catalogoPedidoService.agregarComidas(pedido,
+                        List.of(lineaCon(List.of(compDto(10, null)))),
+                        PedidoCreadoDesde.COCINA));
+
+        BigDecimal precio = pedido.getComidasPedido().get(0).getComplementos().get(0).getPrecioUnitario();
+        assertEquals(0, BigDecimal.ZERO.compareTo(precio),
+                "complemento swapeable dentro del límite debe quedar gratis");
+        System.out.println("[OK] HU36: grupoComplemento no altera validación de precio, gratis=" + precio);
+    }
+
+    @Test
+    @DisplayName("HU36: complemento swapeado fuera del límite exige precio aunque tenga grupoComplemento")
+    public void agregarComidas_complementoConGrupo_excedeLimite_exigePrecio() {
+        Comida comidaConSwap = comida(1);
+        comidaConSwap.setPermiteSwapPredeterminados(true);
+
+        Complemento compConGrupo = complemento(11, false, BigDecimal.valueOf(8));
+        compConGrupo.setGrupoComplemento("acompañamiento");
+        Complemento comp2 = complemento(12, false, BigDecimal.valueOf(5));
+        comp2.setGrupoComplemento("acompañamiento");
+
+        when(comidaService.findById(1)).thenReturn(comidaConSwap);
+        when(complementoService.findById(11)).thenReturn(compConGrupo);
+        when(complementoService.findById(12)).thenReturn(comp2);
+
+        Pedido pedido = Pedido.builder().build();
+        // límite=1, 2 no-cobrar → exceso=1, el segundo debe traer precio
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                catalogoPedidoService.agregarComidas(pedido,
+                        List.of(lineaCon(List.of(
+                                compDto(11, null),   // gratis (slot 1)
+                                compDto(12, null)))), // excedente sin precio → error
+                        PedidoCreadoDesde.COCINA));
+        assertTrue(ex.getMessage().contains("Al menos 1"));
+        System.out.println("[OK] HU36: excedente con grupoComplemento sin precio lanza: " + ex.getMessage());
+    }
+
     @Test
     @DisplayName("HU-11: edición - quitar descuento manual recalcula total con precioUnitario")
     public void edicion_quitarDescuentoManual_totalUsaPrecioUnitario() {

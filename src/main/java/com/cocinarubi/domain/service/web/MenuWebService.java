@@ -259,11 +259,13 @@ public class MenuWebService implements IMenuWebService {
     // ── Helpers de mapeo ─────────────────────────────────────────────────────────
 
     private ComplementoResponseDTO toComplementoDTO(Complemento c) {
-        return new ComplementoResponseDTO(
+        ComplementoResponseDTO dto = new ComplementoResponseDTO(
                 c.getIdComplemento(),
                 c.getNombreComplemento(),
                 c.getPrecioExtra(),
                 c.isCobrarSiempre());
+        dto.setGrupoComplemento(c.getGrupoComplemento());
+        return dto;
     }
 
     /**
@@ -298,16 +300,21 @@ public class MenuWebService implements IMenuWebService {
         dto.setDescuentoActivo(c.isDescuentoActivo());
         dto.setDescripcionDescuento(c.getDescripcionDescuento());
         dto.setPrecioDescuento(c.getPrecioDescuento());
+        dto.setPermiteSwapPredeterminados(c.isPermiteSwapPredeterminados());
 
         // Complementos predeterminados ya cargados en memoria por @OneToMany(EAGER) + JOIN FETCH en repo
         dto.setComplementosPredeterminados(
                 c.getComplementosPredeterminados().stream()
-                        .map(cp -> new ComplementoPredeterminadoResponseDTO(
-                                cp.getComplemento().getIdComplemento(),
-                                cp.getComplemento().getNombreComplemento(),
-                                cp.getComplemento().getPrecioExtra(),
-                                cp.getComplemento().isCobrarSiempre(),
-                                cp.getCantidad()))
+                        .map(cp -> {
+                            ComplementoPredeterminadoResponseDTO cpDto = new ComplementoPredeterminadoResponseDTO(
+                                    cp.getComplemento().getIdComplemento(),
+                                    cp.getComplemento().getNombreComplemento(),
+                                    cp.getComplemento().getPrecioExtra(),
+                                    cp.getComplemento().isCobrarSiempre(),
+                                    cp.getCantidad());
+                            cpDto.setGrupoComplemento(cp.getComplemento().getGrupoComplemento());
+                            return cpDto;
+                        })
                         .collect(Collectors.toList()));
 
         return dto;
@@ -315,11 +322,15 @@ public class MenuWebService implements IMenuWebService {
 
     private BasicoResponseDTO toBasicoDTO(Basico b, Map<Integer, String> portadas) {
         List<ComplementoResponseDTO> complementos = b.getComplementos().stream()
-                .map(bc -> new ComplementoResponseDTO(
-                        bc.getComplemento().getIdComplemento(),
-                        bc.getComplemento().getNombreComplemento(),
-                        bc.getComplemento().getPrecioExtra(),
-                        bc.getComplemento().isCobrarSiempre()))
+                .map(bc -> {
+                    ComplementoResponseDTO dto = new ComplementoResponseDTO(
+                            bc.getComplemento().getIdComplemento(),
+                            bc.getComplemento().getNombreComplemento(),
+                            bc.getComplemento().getPrecioExtra(),
+                            bc.getComplemento().isCobrarSiempre());
+                    dto.setGrupoComplemento(bc.getComplemento().getGrupoComplemento());
+                    return dto;
+                })
                 .collect(Collectors.toList());
         BasicoResponseDTO dto = new BasicoResponseDTO(
                 b.getIdBasico(),
