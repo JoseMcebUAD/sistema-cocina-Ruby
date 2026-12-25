@@ -963,4 +963,26 @@ public class ClienteWebRestTest {
                 "Sin campo 'token' debe rechazarse con 400 (Bean Validation). Body: " + response.getBody());
         System.out.println("[OK] reset-password sin token → 400 validación");
     }
+
+    @Test
+    @Order(30)
+    @DisplayName("POST /web/cuenta/login - Teléfono > 20 chars → 400 de validación (@Size, no 500) (CA6)")
+    public void login_telefonoDemasiadoLargo_responde400() throws Exception {
+        String json = """
+                {
+                  "correo": "%s",
+                  "password": "%s",
+                  "uuidCliente": "%s",
+                  "telefono": "123456789012345678901"
+                }
+                """.formatted(testCorreo, testPassword, uuidCliente);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/login", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode(),
+                "Un teléfono > 20 chars debe rechazarse con 400 por @Size, no provocar 500. Body: " + response.getBody());
+        System.out.println("[OK] login teléfono > 20 chars → 400 validación");
+    }
 }
