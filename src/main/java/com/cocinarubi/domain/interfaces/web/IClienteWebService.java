@@ -5,6 +5,7 @@ import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.LoginWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
+import com.cocinarubi.presentation.dto.web.ResetPasswordWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -48,10 +49,16 @@ public interface IClienteWebService {
     LoginWebResult login(LoginWebRequestDTO dto, String uuidCliente);
 
     /**
-     * Solicita recuperación de contraseña. Responde sin revelar si el correo existe (CA5).
-     * El envío real de email es un stub hasta que se configure la infraestructura de mail.
+     * Solicita recuperación de contraseña (CA5). Genera un token, lo guarda hasheado
+     * con expiración 1h y envía el link al correo. Responde sin revelar si existe la cuenta.
      */
     void solicitarRecuperacion(String correo);
+
+    /**
+     * Verifica el token de reset, actualiza la contraseña con BCrypt e invalida el token (CA5).
+     * Lanza 400 si el token no existe, 422 si está expirado.
+     */
+    void resetearPassword(ResetPasswordWebRequestDTO dto);
 
     /**
      * Invalida el token de sesión del cliente web.

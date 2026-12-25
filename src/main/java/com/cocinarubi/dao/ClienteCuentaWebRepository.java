@@ -14,4 +14,6 @@ public interface ClienteCuentaWebRepository extends JpaRepository<ClienteCuentaW
     Optional<ClienteCuentaWeb> findByCorreo(String correo);
 
     boolean existsByCorreo(String correo);
+
+    Optional<ClienteCuentaWeb> findByResetTokenHash(String resetTokenHash);
 }

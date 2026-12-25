@@ -9,6 +9,7 @@ import com.cocinarubi.domain.entity.ClienteCuentaWeb;
 import com.cocinarubi.domain.interfaces.web.IClienteWebService;
 import com.cocinarubi.domain.interfaces.web.SesionWebResult;
 import com.cocinarubi.domain.mapper.PedidoMapper;
+import com.cocinarubi.domain.service.CorreoService;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.event.web.AsociarPedidosEvent;
 import com.cocinarubi.exception.BusinessException;
@@ -19,8 +20,10 @@ import com.cocinarubi.presentation.dto.web.ClienteWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.LoginWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
+import com.cocinarubi.presentation.dto.web.ResetPasswordWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
 import com.cocinarubi.util.HashUtils;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -57,6 +60,8 @@ public class ClienteWebService implements IClienteWebService {
     private final ApplicationEventPublisher eventPublisher;
     private final ClienteCuentaWebRepository cuentaClienteWebRepository;
     private final PasswordEncoder passwordEncoder;
+    private final CorreoService correoService;
+    private final String frontendBaseUrl;
 
     public ClienteWebService(ClienteRepository clienteRepository,
                              RutaRepository rutaRepository,
@@ -65,7 +70,9 @@ public class ClienteWebService implements IClienteWebService {
                              PedidoMapper pedidoMapper,
                              ApplicationEventPublisher eventPublisher,
                              ClienteCuentaWebRepository cuentaClienteWebRepository,
-                             PasswordEncoder passwordEncoder) {
+                             PasswordEncoder passwordEncoder,
+                             CorreoService correoService,
+                             @Value("${app.frontend-base-url}") String frontendBaseUrl) {
         this.clienteRepository = clienteRepository;
         this.rutaRepository = rutaRepository;
         this.rutaService = rutaService;
@@ -74,6 +81,8 @@ public class ClienteWebService implements IClienteWebService {
         this.eventPublisher = eventPublisher;
         this.cuentaClienteWebRepository = cuentaClienteWebRepository;
         this.passwordEncoder = passwordEncoder;
+        this.correoService = correoService;
+        this.frontendBaseUrl = frontendBaseUrl;
     }
 
     /**
@@ -312,6 +321,13 @@ public class ClienteWebService implements IClienteWebService {
                 .filter(c -> c.isActivo() && passwordEncoder.matches(dto.getPassword(), c.getPasswordHash()))
                 .orElseThrow(() -> new BusinessException("Correo o contraseña incorrectos", HttpStatus.UNAUTHORIZED));
 
+        // CA6: si el cliente informa su teléfono y la cuenta aún no tiene uno, se guarda
+        String telefonoNormalizado = blancoANulo(dto.getTelefono());
+        if (telefonoNormalizado != null && cuenta.getTelefono() == null) {
+            cuenta.setTelefono(telefonoNormalizado);
+            cuentaClienteWebRepository.save(cuenta);
+        }
+
         // Resuelve el UUID del dispositivo: cookie > body > nuevo
         String uuid = (uuidCliente != null && !uuidCliente.isBlank()) ? uuidCliente
                 : (dto.getUuidCliente() != null && !dto.getUuidCliente().isBlank()) ? dto.getUuidCliente()
@@ -376,14 +392,48 @@ public class ClienteWebService implements IClienteWebService {
     }
 
     /**
-     * Solicita recuperación de contraseña.
-     * Responde siempre sin revelar si el correo existe (CA5).
-     * El envío de email es un stub hasta que se configure la infraestructura de mail.
+     * Solicita recuperación de contraseña (CA5).
+     * Genera un token UUID, guarda su hash con expiración de 1h y envía el link al correo.
+     * Responde siempre 200 sin revelar si el correo existe.
      */
     @Override
+    @Transactional
     public void solicitarRecuperacion(String correo) {
-        // Consulta silenciosa: se ignora si existe o no para no revelar el dato.
-        cuentaClienteWebRepository.findByCorreo(correo);
+        Optional<ClienteCuentaWeb> cuentaOpt = cuentaClienteWebRepository.findByCorreo(correo);
+        if (cuentaOpt.isEmpty()) return;
+
+        ClienteCuentaWeb cuenta = cuentaOpt.get();
+        String tokenPlano = UUID.randomUUID().toString();
+        cuenta.setResetTokenHash(HashUtils.sha256Hex(tokenPlano));
+        cuenta.setResetTokenExpiracion(LocalDateTime.now().plusHours(1));
+        cuentaClienteWebRepository.save(cuenta);
+
+        // Envía el token plano como query param; en BD solo vive el hash
+        String link = frontendBaseUrl + "/reset-password?token=" + tokenPlano;
+        correoService.enviarResetPassword(correo, link);
+    }
+
+    /**
+     * Verifica el token de reset, hashea la nueva contraseña con BCrypt e invalida el token (CA5).
+     * Lanza 400 si el token no existe, 422 si está expirado.
+     */
+    @Override
+    @Transactional
+    public void resetearPassword(ResetPasswordWebRequestDTO dto) {
+        String hash = HashUtils.sha256Hex(dto.getToken());
+        ClienteCuentaWeb cuenta = cuentaClienteWebRepository.findByResetTokenHash(hash)
+                .orElseThrow(() -> new BusinessException("Token inválido", HttpStatus.BAD_REQUEST));
+
+        if (cuenta.getResetTokenExpiracion() == null
+                || cuenta.getResetTokenExpiracion().isBefore(LocalDateTime.now())) {
+            throw new BusinessException("El token de recuperación ha expirado", HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+
+        cuenta.setPasswordHash(passwordEncoder.encode(dto.getNuevaPassword()));
+        // Invalida el token para que no pueda reutilizarse
+        cuenta.setResetTokenHash(null);
+        cuenta.setResetTokenExpiracion(null);
+        cuentaClienteWebRepository.save(cuenta);
     }
 
     private static String nullSafe(String s) {

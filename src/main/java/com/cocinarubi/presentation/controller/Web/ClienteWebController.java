@@ -28,6 +28,7 @@ import com.cocinarubi.presentation.dto.web.ClienteWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.LoginWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RegistroWebResponseDTO;
+import com.cocinarubi.presentation.dto.web.ResetPasswordWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
 import com.cocinarubi.presentation.filter.ClienteSessionFilter;
 import io.swagger.v3.oas.annotations.Operation;
@@ -327,6 +328,14 @@ public class ClienteWebController {
         clienteWebService.solicitarRecuperacion(correo);
         return ResponseEntity.ok(ApiResponse.exito(200,
                 "Si existe una cuenta con ese correo, recibirás las instrucciones de recuperación", null));
+    }
+
+    // Verifica el token de reset y actualiza la contraseña (CA5). No requiere sesión.
+    @PostMapping("/cuenta/reset-password")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(
+            @Valid @RequestBody ResetPasswordWebRequestDTO dto) {
+        clienteWebService.resetearPassword(dto);
+        return ResponseEntity.ok(ApiResponse.exito(200, "Contraseña actualizada correctamente", null));
     }
 
     /**

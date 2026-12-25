@@ -850,4 +850,117 @@ public class ClienteWebRestTest {
 
         System.out.println("[OK] size=0 y size=-1 reciben 400");
     }
+
+    // ── CA6: Teléfono en login ────────────────────────────────────────────────
+
+    @Test
+    @Order(26)
+    @DisplayName("POST /web/cuenta/login - Teléfono en request sin cuenta existente → se guarda (CA6)")
+    public void login_conTelefono_guardaTelefono() throws Exception {
+        // Cuenta nueva sin teléfono registrado
+        String uuidConTel = "web-tel-" + UUID.randomUUID().toString().substring(0, 8);
+        String correoConTel = "tel-" + UUID.randomUUID().toString().substring(0, 8) + "@testcocinarubi.com";
+
+        String registroJson = """
+                {
+                  "uuidCliente": "%s",
+                  "correo": "%s",
+                  "password": "%s",
+                  "nombre": "Usuario CA6"
+                }
+                """.formatted(uuidConTel, correoConTel, testPassword);
+        assertEquals(HttpStatus.CREATED, restTemplate.exchange(
+                        "/web/cuenta/registro", HttpMethod.POST,
+                        new HttpEntity<>(registroJson, emptyHeaders), String.class).getStatusCode(),
+                "No se pudo crear la cuenta de CA6");
+
+        // Login con teléfono
+        String loginJson = """
+                {
+                  "correo": "%s",
+                  "password": "%s",
+                  "uuidCliente": "%s",
+                  "telefono": "9612345678"
+                }
+                """.formatted(correoConTel, testPassword, uuidConTel);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/login", HttpMethod.POST, new HttpEntity<>(loginJson, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "Login con teléfono falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
+        // El teléfono guardado debe volver en la respuesta de la cuenta
+        assertEquals("9612345678", data.get("telefono").asText(),
+                "El teléfono debe haberse guardado y volver en la respuesta. Body: " + response.getBody());
+        System.out.println("[OK] login con teléfono nuevo → guardado y devuelto");
+    }
+
+    @Test
+    @Order(27)
+    @DisplayName("POST /web/cuenta/login - Sin teléfono en request → account.telefono sigue null (CA6: no pisa)")
+    public void login_sinTelefono_mantieneNullEnCuenta() throws Exception {
+        // La cuenta de HU23 se creó sin teléfono; al no mandarlo, debe seguir null
+        String loginJson = """
+                {
+                  "correo": "%s",
+                  "password": "%s",
+                  "uuidCliente": "%s"
+                }
+                """.formatted(testCorreo, testPassword, uuidCliente);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/login", HttpMethod.POST, new HttpEntity<>(loginJson, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "Login sin teléfono falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertTrue(data.get("telefono") == null || data.get("telefono").isNull(),
+                "Sin teléfono en la request, la cuenta no debe tener uno. Body: " + response.getBody());
+        System.out.println("[OK] login sin teléfono → null en cuenta");
+    }
+
+    // ── CA5: Reset de contraseña ──────────────────────────────────────────────
+
+    @Test
+    @Order(28)
+    @DisplayName("POST /web/cuenta/reset-password - Token inexistente → 400")
+    public void resetPassword_tokenInexistente_responde400() throws Exception {
+        String json = """
+                {
+                  "token": "00000000-0000-0000-0000-000000000000",
+                  "nuevaPassword": "NuevoPass123!"
+                }
+                """;
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/reset-password", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode(),
+                "Un token inexistente debe devolver 400. Body: " + response.getBody());
+        System.out.println("[OK] reset-password token inexistente → 400");
+    }
+
+    @Test
+    @Order(29)
+    @DisplayName("POST /web/cuenta/reset-password - Body sin token → 400 de validación (Bean Validation)")
+    public void resetPassword_sinToken_responde400Validacion() throws Exception {
+        String json = """
+                {
+                  "nuevaPassword": "NuevoPass123!"
+                }
+                """;
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/cuenta/reset-password", HttpMethod.POST, new HttpEntity<>(json, emptyHeaders), String.class
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode(),
+                "Sin campo 'token' debe rechazarse con 400 (Bean Validation). Body: " + response.getBody());
+        System.out.println("[OK] reset-password sin token → 400 validación");
+    }
 }

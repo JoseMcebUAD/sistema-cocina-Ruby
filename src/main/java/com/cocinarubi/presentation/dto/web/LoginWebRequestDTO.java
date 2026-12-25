@@ -20,4 +20,7 @@ public class LoginWebRequestDTO {
 
     /** UUID del dispositivo; si viene, se reclaman sus pedidos previos para la cuenta al autenticarse. */
     private String uuidCliente;
+
+    /** Teléfono opcional; si la cuenta aún no tiene uno, se guarda al autenticarse (CA6). */
+    private String telefono;
 }
