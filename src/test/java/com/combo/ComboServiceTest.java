@@ -1,7 +1,7 @@
 package com.combo;
 
 import com.cocinarubi.DBConstants.Estatus;
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.cocinarubi.dao.ComidaRepository;
 import com.cocinarubi.dao.ComplementoRepository;
 import com.cocinarubi.dao.ComboPedidoRepository;
@@ -61,7 +61,7 @@ public class ComboServiceTest {
         return dto;
     }
 
-    private ComboLineaRequestDTO linea(TipoLineaCombo tipo, int id, int cant) {
+    private ComboLineaRequestDTO linea(CategoriaProducto tipo, int id, int cant) {
         return new ComboLineaRequestDTO(tipo, id, cant);
     }
 
@@ -76,9 +76,9 @@ public class ComboServiceTest {
     public void save_persisteConProductosValidosDeVariosTipos_yDevuelveResponse() {
         ComboService service = rebuildService();
         ComboRequestDTO dto = buildRequest(new ArrayList<>(List.of(
-                linea(TipoLineaCombo.COMIDA, 1, 1),
-                linea(TipoLineaCombo.DESAYUNO, 2, 2),
-                linea(TipoLineaCombo.COMPLEMENTO, 3, 1)
+                linea(CategoriaProducto.COMIDA, 1, 1),
+                linea(CategoriaProducto.DESAYUNO, 2, 2),
+                linea(CategoriaProducto.COMPLEMENTO, 3, 1)
         )));
 
         when(comidaRepository.findAllById(any())).thenReturn(List.of(
@@ -92,11 +92,11 @@ public class ComboServiceTest {
                 .idCombo(10).precio(dto.getPrecio()).descripcion(dto.getDescripcion())
                 .destacado(dto.getDestacado()).estatus(dto.getEstatus()).productos(new ArrayList<>()).build();
         persistido.addProducto(ComboProducto.builder()
-                .idComboProducto(100).tipoProducto(TipoLineaCombo.COMIDA).idProducto(1).cantidad(1).build());
+                .idComboProducto(100).tipoProducto(CategoriaProducto.COMIDA).idProducto(1).cantidad(1).build());
         persistido.addProducto(ComboProducto.builder()
-                .idComboProducto(101).tipoProducto(TipoLineaCombo.DESAYUNO).idProducto(2).cantidad(2).build());
+                .idComboProducto(101).tipoProducto(CategoriaProducto.DESAYUNO).idProducto(2).cantidad(2).build());
         persistido.addProducto(ComboProducto.builder()
-                .idComboProducto(102).tipoProducto(TipoLineaCombo.COMPLEMENTO).idProducto(3).cantidad(1).build());
+                .idComboProducto(102).tipoProducto(CategoriaProducto.COMPLEMENTO).idProducto(3).cantidad(1).build());
         when(comboRepository.save(any(Combo.class))).thenReturn(persistido);
 
         ComboResponseDTO res = service.save(dto);
@@ -113,7 +113,7 @@ public class ComboServiceTest {
     public void save_lanza404CuandoAlgunaComidaNoExiste() {
         ComboService service = rebuildService();
         ComboRequestDTO dto = buildRequest(new ArrayList<>(List.of(
-                linea(TipoLineaCombo.COMIDA, 999, 1)
+                linea(CategoriaProducto.COMIDA, 999, 1)
         )));
 
         when(comidaRepository.findAllById(any())).thenReturn(List.of());
@@ -132,7 +132,7 @@ public class ComboServiceTest {
                 .idCombo(5).precio(new BigDecimal("50.00")).descripcion("viejo")
                 .destacado(true).estatus(Estatus.DISPONIBLE).productos(new ArrayList<>()).build();
         existente.addProducto(ComboProducto.builder()
-                .idComboProducto(50).tipoProducto(TipoLineaCombo.COMIDA).idProducto(1).cantidad(1).build());
+                .idComboProducto(50).tipoProducto(CategoriaProducto.COMIDA).idProducto(1).cantidad(1).build());
         List<ComboProducto> refOriginal = existente.getProductos();
 
         when(comboRepository.findByIdWithProductos(5)).thenReturn(Optional.of(existente));
@@ -148,7 +148,7 @@ public class ComboServiceTest {
         });
 
         ComboRequestDTO dto = buildRequest(new ArrayList<>(List.of(
-                linea(TipoLineaCombo.COMIDA, 1, 3)
+                linea(CategoriaProducto.COMIDA, 1, 3)
         )));
         service.update(5, dto);
 

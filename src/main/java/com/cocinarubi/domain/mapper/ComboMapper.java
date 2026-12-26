@@ -1,6 +1,6 @@
 package com.cocinarubi.domain.mapper;
 
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.cocinarubi.domain.entity.Combo;
 import com.cocinarubi.domain.entity.ComboProducto;
 import com.cocinarubi.presentation.dto.request.ComboLineaRequestDTO;
@@ -52,7 +52,7 @@ public class ComboMapper {
      * desde el mapa pre-computado (una entrada por tipo → mapa id→nombre).
      */
     public ComboResponseDTO toResponse(Combo c,
-                                       Map<TipoLineaCombo, Map<Integer, String>> nombresPorTipo) {
+                                       Map<CategoriaProducto, Map<Integer, String>> nombresPorTipo) {
         List<ComboLineaResponseDTO> lineas = new ArrayList<>(c.getProductos().size());
         for (ComboProducto cp : c.getProductos()) {
             String nombre = nombresPorTipo
@@ -80,6 +80,6 @@ public class ComboMapper {
 
     /** Atajo cuando el llamador no tiene aún el mapa pre-computado (findById). */
     public ComboResponseDTO toResponse(Combo c) {
-        return toResponse(c, new EnumMap<>(TipoLineaCombo.class));
+        return toResponse(c, new EnumMap<>(CategoriaProducto.class));
     }
 }

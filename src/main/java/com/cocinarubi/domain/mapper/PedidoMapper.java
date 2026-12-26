@@ -6,7 +6,7 @@ import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
 import com.cocinarubi.domain.entity.Basico;
 import com.cocinarubi.domain.entity.BasicoPedido;
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.cocinarubi.domain.entity.Combo;
 import com.cocinarubi.domain.entity.ComboPedido;
 import com.cocinarubi.domain.entity.ComboProducto;
@@ -144,7 +144,7 @@ public class PedidoMapper {
                 .map(ComboPedido::getCombo)
                 .filter(c -> c != null)
                 .collect(Collectors.toList());
-        Map<TipoLineaCombo, Map<Integer, String>> nombresCombo = combosEntidades.isEmpty()
+        Map<CategoriaProducto, Map<Integer, String>> nombresCombo = combosEntidades.isEmpty()
                 ? Map.of()
                 : comboService.resolverNombresPara(combosEntidades);
         List<ComboPedidoResponseDTO> combos = pedido.getCombosPedido().stream()
@@ -225,7 +225,7 @@ public class PedidoMapper {
     }
 
     public ComboPedidoResponseDTO toComboPedidoDTO(ComboPedido cp,
-                                                    Map<TipoLineaCombo, Map<Integer, String>> nombres) {
+                                                    Map<CategoriaProducto, Map<Integer, String>> nombres) {
         Combo combo = cp.getCombo();
         // id_combo puede ser NULL si el combo fue eliminado (SET NULL migration V28)
         List<String> nombresProductos = new ArrayList<>(combo.getProductos().size());

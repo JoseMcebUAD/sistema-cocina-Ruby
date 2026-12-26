@@ -1,7 +1,7 @@
 package com.cocinarubi.domain.service;
 
 import com.cocinarubi.DBConstants.Estatus;
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.cocinarubi.dao.ComidaRepository;
 import com.cocinarubi.dao.ComplementoRepository;
 import com.cocinarubi.dao.ComboPedidoRepository;
@@ -73,7 +73,7 @@ public class ComboService {
     @Transactional(readOnly = true)
     public List<ComboResponseDTO> findAll() {
         List<Combo> combos = comboRepository.findAllWithProductos();
-        Map<TipoLineaCombo, Map<Integer, String>> nombres = resolverNombres(combos);
+        Map<CategoriaProducto, Map<Integer, String>> nombres = resolverNombres(combos);
         return combos.stream()
                 .map(c -> comboMapper.toResponse(c, nombres))
                 .collect(Collectors.toList());
@@ -82,14 +82,14 @@ public class ComboService {
     @Transactional(readOnly = true)
     public Page<ComboResponseDTO> findAllPaginado(Pageable pageable) {
         Page<Combo> pagina = comboRepository.findAllWithProductosPaginado(pageable);
-        Map<TipoLineaCombo, Map<Integer, String>> nombres = resolverNombres(pagina.getContent());
+        Map<CategoriaProducto, Map<Integer, String>> nombres = resolverNombres(pagina.getContent());
         return pagina.map(c -> comboMapper.toResponse(c, nombres));
     }
 
     @Transactional(readOnly = true)
     public List<ComboResponseDTO> findDisponibles() {
         List<Combo> combos = comboRepository.findByEstatusWithProductos(Estatus.DISPONIBLE);
-        Map<TipoLineaCombo, Map<Integer, String>> nombres = resolverNombres(combos);
+        Map<CategoriaProducto, Map<Integer, String>> nombres = resolverNombres(combos);
         return combos.stream()
                 .map(c -> comboMapper.toResponse(c, nombres))
                 .collect(Collectors.toList());
@@ -98,7 +98,7 @@ public class ComboService {
     @Transactional(readOnly = true)
     public Page<ComboResponseDTO> findByEstatusPaginado(Estatus estatus, Pageable pageable) {
         Page<Combo> pagina = comboRepository.findByEstatusWithProductosPaginado(estatus, pageable);
-        Map<TipoLineaCombo, Map<Integer, String>> nombres = resolverNombres(pagina.getContent());
+        Map<CategoriaProducto, Map<Integer, String>> nombres = resolverNombres(pagina.getContent());
         return pagina.map(c -> comboMapper.toResponse(c, nombres));
     }
 
@@ -107,7 +107,7 @@ public class ComboService {
         Combo combo = comboRepository.findByIdWithProductos(id)
                 .orElseThrow(() -> new BusinessException(
                         "Combo no encontrado con id: " + id, HttpStatus.NOT_FOUND));
-        Map<TipoLineaCombo, Map<Integer, String>> nombres = resolverNombres(List.of(combo));
+        Map<CategoriaProducto, Map<Integer, String>> nombres = resolverNombres(List.of(combo));
         return comboMapper.toResponse(combo, nombres);
     }
 
@@ -117,7 +117,7 @@ public class ComboService {
         validarLineas(dto.getProductos());
         Combo combo = comboMapper.toEntity(dto);
         Combo persistido = comboRepository.save(combo);
-        Map<TipoLineaCombo, Map<Integer, String>> nombres = resolverNombres(List.of(persistido));
+        Map<CategoriaProducto, Map<Integer, String>> nombres = resolverNombres(List.of(persistido));
         return comboMapper.toResponse(persistido, nombres);
     }
 
@@ -140,7 +140,7 @@ public class ComboService {
                 .cantidad(l.getCantidad())
                 .build()));
         Combo actualizado = comboRepository.save(existente);
-        Map<TipoLineaCombo, Map<Integer, String>> nombres = resolverNombres(List.of(actualizado));
+        Map<CategoriaProducto, Map<Integer, String>> nombres = resolverNombres(List.of(actualizado));
         return comboMapper.toResponse(actualizado, nombres);
     }
 
@@ -189,7 +189,7 @@ public class ComboService {
      * (máx 4 queries, una por tipo). Usado por {@code PedidoMapper} para poblar el detalle del
      * ticket sin recorrer producto por producto.
      */
-    public Map<TipoLineaCombo, Map<Integer, String>> resolverNombresPara(List<Combo> combos) {
+    public Map<CategoriaProducto, Map<Integer, String>> resolverNombresPara(List<Combo> combos) {
         return resolverNombres(combos);
     }
 
@@ -199,12 +199,12 @@ public class ComboService {
      * contra el set solicitado para detectar faltantes.
      */
     private void validarLineas(List<ComboLineaRequestDTO> lineas) {
-        Map<TipoLineaCombo, Set<Integer>> idsPorTipo = new EnumMap<>(TipoLineaCombo.class);
+        Map<CategoriaProducto, Set<Integer>> idsPorTipo = new EnumMap<>(CategoriaProducto.class);
         for (ComboLineaRequestDTO linea : lineas) {
             idsPorTipo.computeIfAbsent(linea.getTipoProducto(), k -> new HashSet<>())
                     .add(linea.getIdProducto());
         }
-        for (Map.Entry<TipoLineaCombo, Set<Integer>> e : idsPorTipo.entrySet()) {
+        for (Map.Entry<CategoriaProducto, Set<Integer>> e : idsPorTipo.entrySet()) {
             Set<Integer> encontrados = idsExistentes(e.getKey(), e.getValue());
             Set<Integer> faltantes = new HashSet<>(e.getValue());
             faltantes.removeAll(encontrados);
@@ -216,7 +216,7 @@ public class ComboService {
         }
     }
 
-    private Set<Integer> idsExistentes(TipoLineaCombo tipo, Set<Integer> ids) {
+    private Set<Integer> idsExistentes(CategoriaProducto tipo, Set<Integer> ids) {
         List<Integer> lista = new ArrayList<>(ids);
         return switch (tipo) {
             case COMIDA -> comidaRepository.findAllById(lista).stream()
@@ -234,22 +234,22 @@ public class ComboService {
      * Pre-computa los nombres de cada producto referenciado en las líneas para
      * evitar N+1 en la construcción del response. Máximo 4 queries (una por tipo).
      */
-    private Map<TipoLineaCombo, Map<Integer, String>> resolverNombres(List<Combo> combos) {
-        Map<TipoLineaCombo, Set<Integer>> idsPorTipo = new EnumMap<>(TipoLineaCombo.class);
+    private Map<CategoriaProducto, Map<Integer, String>> resolverNombres(List<Combo> combos) {
+        Map<CategoriaProducto, Set<Integer>> idsPorTipo = new EnumMap<>(CategoriaProducto.class);
         for (Combo c : combos) {
             for (ComboProducto cp : c.getProductos()) {
                 idsPorTipo.computeIfAbsent(cp.getTipoProducto(), k -> new HashSet<>())
                         .add(cp.getIdProducto());
             }
         }
-        Map<TipoLineaCombo, Map<Integer, String>> resultado = new EnumMap<>(TipoLineaCombo.class);
-        for (Map.Entry<TipoLineaCombo, Set<Integer>> e : idsPorTipo.entrySet()) {
+        Map<CategoriaProducto, Map<Integer, String>> resultado = new EnumMap<>(CategoriaProducto.class);
+        for (Map.Entry<CategoriaProducto, Set<Integer>> e : idsPorTipo.entrySet()) {
             resultado.put(e.getKey(), cargarNombres(e.getKey(), e.getValue()));
         }
         return resultado;
     }
 
-    private Map<Integer, String> cargarNombres(TipoLineaCombo tipo, Set<Integer> ids) {
+    private Map<Integer, String> cargarNombres(CategoriaProducto tipo, Set<Integer> ids) {
         List<Integer> lista = new ArrayList<>(ids);
         Map<Integer, String> mapa = new HashMap<>();
         switch (tipo) {

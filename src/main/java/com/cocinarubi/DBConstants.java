@@ -23,10 +23,11 @@ public class DBConstants {
     }
 
     /**
-     * Discriminador polimórfico para {@code combo_producto.tipo_producto}.
-     * Una línea de combo referencia UNA de estas cuatro tablas maestras según el valor.
+     * Discriminador polimórfico de categoría de producto para líneas que agrupan
+     * ítems de varias tablas maestras (comida/desayuno/complemento/producto_cocina).
+     * Lo usan Combo (saliendo del dominio), PaqueteTemplate y SuscripcionSemanal.
      */
-    public enum TipoLineaCombo { COMIDA, DESAYUNO, COMPLEMENTO, PRODUCTO_COCINA }
+    public enum CategoriaProducto { COMIDA, DESAYUNO, COMPLEMENTO, PRODUCTO_COCINA }
 
 
     /** Estado de disponibilidad de platillos para el menú web. */

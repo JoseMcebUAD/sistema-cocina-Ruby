@@ -2,7 +2,7 @@ package com.cocinarubi.domain.service;
 
 import com.cocinarubi.DBConstants.DiaSemana;
 import com.cocinarubi.DBConstants.Estatus;
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.cocinarubi.dao.ComidaRepository;
 import com.cocinarubi.dao.ComplementoRepository;
 import com.cocinarubi.dao.DesayunoRepository;
@@ -69,21 +69,21 @@ public class PaqueteTemplateService {
     @Transactional(readOnly = true)
     public List<PaqueteTemplateResponseDTO> findAll() {
         List<PaqueteTemplate> list = paqueteTemplateRepository.findAllWithComidas();
-        Map<TipoLineaCombo, Map<Integer, String>> nombres = resolverNombres(list);
+        Map<CategoriaProducto, Map<Integer, String>> nombres = resolverNombres(list);
         return list.stream().map(pt -> toResponse(pt, nombres)).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public Page<PaqueteTemplateResponseDTO> findAllPaginado(Pageable pageable) {
         Page<PaqueteTemplate> pagina = paqueteTemplateRepository.findAllWithComidasPaginado(pageable);
-        Map<TipoLineaCombo, Map<Integer, String>> nombres = resolverNombres(pagina.getContent());
+        Map<CategoriaProducto, Map<Integer, String>> nombres = resolverNombres(pagina.getContent());
         return pagina.map(pt -> toResponse(pt, nombres));
     }
 
     @Transactional(readOnly = true)
     public List<PaqueteTemplateResponseDTO> findDisponibles() {
         List<PaqueteTemplate> list = paqueteTemplateRepository.findByEstatusWithComidas(Estatus.DISPONIBLE);
-        Map<TipoLineaCombo, Map<Integer, String>> nombres = resolverNombres(list);
+        Map<CategoriaProducto, Map<Integer, String>> nombres = resolverNombres(list);
         return list.stream().map(pt -> toResponse(pt, nombres)).collect(Collectors.toList());
     }
 
@@ -173,7 +173,7 @@ public class PaqueteTemplateService {
      * snapshot inmutable de {@code suscripcion_semanal_comida} al momento de
      * comprar (HU02).
      */
-    public Map<TipoLineaCombo, Map<Integer, String>> resolverNombresPara(List<PaqueteTemplate> templates) {
+    public Map<CategoriaProducto, Map<Integer, String>> resolverNombresPara(List<PaqueteTemplate> templates) {
         return resolverNombres(templates);
     }
 
@@ -215,12 +215,12 @@ public class PaqueteTemplateService {
     }
 
     private void validarLineas(List<PaqueteTemplateLineaRequestDTO> lineas) {
-        Map<TipoLineaCombo, Set<Integer>> idsPorTipo = new EnumMap<>(TipoLineaCombo.class);
+        Map<CategoriaProducto, Set<Integer>> idsPorTipo = new EnumMap<>(CategoriaProducto.class);
         for (PaqueteTemplateLineaRequestDTO linea : lineas) {
             idsPorTipo.computeIfAbsent(linea.getTipoProducto(), k -> new HashSet<>())
                     .add(linea.getIdProducto());
         }
-        for (Map.Entry<TipoLineaCombo, Set<Integer>> e : idsPorTipo.entrySet()) {
+        for (Map.Entry<CategoriaProducto, Set<Integer>> e : idsPorTipo.entrySet()) {
             Set<Integer> encontrados = idsExistentes(e.getKey(), e.getValue());
             Set<Integer> faltantes = new HashSet<>(e.getValue());
             faltantes.removeAll(encontrados);
@@ -232,7 +232,7 @@ public class PaqueteTemplateService {
         }
     }
 
-    private Set<Integer> idsExistentes(TipoLineaCombo tipo, Set<Integer> ids) {
+    private Set<Integer> idsExistentes(CategoriaProducto tipo, Set<Integer> ids) {
         List<Integer> lista = new ArrayList<>(ids);
         return switch (tipo) {
             case COMIDA -> comidaRepository.findAllById(lista).stream()
@@ -249,22 +249,22 @@ public class PaqueteTemplateService {
     // ── Response mapping ───────────────────────────────────────────────────────
 
     /** Pre-computa nombres de productos en máximo 4 queries (una por tipo). */
-    private Map<TipoLineaCombo, Map<Integer, String>> resolverNombres(List<PaqueteTemplate> templates) {
-        Map<TipoLineaCombo, Set<Integer>> idsPorTipo = new EnumMap<>(TipoLineaCombo.class);
+    private Map<CategoriaProducto, Map<Integer, String>> resolverNombres(List<PaqueteTemplate> templates) {
+        Map<CategoriaProducto, Set<Integer>> idsPorTipo = new EnumMap<>(CategoriaProducto.class);
         for (PaqueteTemplate pt : templates) {
             for (PaqueteTemplateComida c : pt.getComidas()) {
                 idsPorTipo.computeIfAbsent(c.getTipoProducto(), k -> new HashSet<>())
                         .add(c.getIdProducto());
             }
         }
-        Map<TipoLineaCombo, Map<Integer, String>> resultado = new EnumMap<>(TipoLineaCombo.class);
-        for (Map.Entry<TipoLineaCombo, Set<Integer>> e : idsPorTipo.entrySet()) {
+        Map<CategoriaProducto, Map<Integer, String>> resultado = new EnumMap<>(CategoriaProducto.class);
+        for (Map.Entry<CategoriaProducto, Set<Integer>> e : idsPorTipo.entrySet()) {
             resultado.put(e.getKey(), cargarNombres(e.getKey(), e.getValue()));
         }
         return resultado;
     }
 
-    private Map<Integer, String> cargarNombres(TipoLineaCombo tipo, Set<Integer> ids) {
+    private Map<Integer, String> cargarNombres(CategoriaProducto tipo, Set<Integer> ids) {
         List<Integer> lista = new ArrayList<>(ids);
         Map<Integer, String> mapa = new HashMap<>();
         switch (tipo) {
@@ -281,7 +281,7 @@ public class PaqueteTemplateService {
     }
 
     private PaqueteTemplateResponseDTO toResponse(PaqueteTemplate pt,
-                                                  Map<TipoLineaCombo, Map<Integer, String>> nombres) {
+                                                  Map<CategoriaProducto, Map<Integer, String>> nombres) {
         List<PaqueteTemplateLineaResponseDTO> lineas = pt.getComidas().stream().map(c ->
                 new PaqueteTemplateLineaResponseDTO(
                         c.getIdPaqueteTemplateComida(),

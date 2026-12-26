@@ -5,7 +5,7 @@ import com.cocinarubi.DBConstants.DiaSemana;
 import com.cocinarubi.DBConstants.Estatus;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
 import com.cocinarubi.DBConstants.TipoComida;
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.cocinarubi.dao.ClienteCuentaWebRepository;
 import com.cocinarubi.dao.ComidaRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
@@ -235,7 +235,7 @@ public class SuscripcionSemanalService {
         // Pre-carga de comidas elegibles: hacer N lookups por línea gastaría una
         // consulta por item, y el carrito puede traer 6–8 sin sorpresa.
         Set<Integer> idsComida = itemsRequest.stream()
-                .filter(i -> i.getTipoProducto() == TipoLineaCombo.COMIDA)
+                .filter(i -> i.getTipoProducto() == CategoriaProducto.COMIDA)
                 .filter(i -> i.getTamano() != null && "MEDIA".equalsIgnoreCase(i.getTamano().trim()))
                 .map(SimularSuscripcionRequestDTO.Item::getIdProducto)
                 .filter(Objects::nonNull)
@@ -255,7 +255,7 @@ public class SuscripcionSemanalService {
             SimularSuscripcionResponseDTO.ItemCobertura cobertura = coberturas.get(i);
 
             if (cupoRestante <= 0) continue;
-            if (item.getTipoProducto() != TipoLineaCombo.COMIDA) continue;
+            if (item.getTipoProducto() != CategoriaProducto.COMIDA) continue;
             if (item.getTamano() == null || !"MEDIA".equalsIgnoreCase(item.getTamano().trim())) continue;
             if (item.getIdProducto() == null) continue;
             if (item.getCantidad() == null || item.getCantidad() <= 0) continue;
@@ -379,7 +379,7 @@ public class SuscripcionSemanalService {
                 .build();
 
         // Snapshot inmutable de las comidas: clonamos id + nombre actual + cantidad.
-        Map<TipoLineaCombo, Map<Integer, String>> nombres =
+        Map<CategoriaProducto, Map<Integer, String>> nombres =
                 paqueteTemplateService.resolverNombresPara(Collections.singletonList(template));
         for (PaqueteTemplateComida linea : template.getComidas()) {
             String nombreAlMomento = nombres.getOrDefault(linea.getTipoProducto(), Map.of())

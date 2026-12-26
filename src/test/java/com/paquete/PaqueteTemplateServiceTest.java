@@ -1,7 +1,7 @@
 package com.paquete;
 
 import com.cocinarubi.DBConstants.Estatus;
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.cocinarubi.dao.ComidaRepository;
 import com.cocinarubi.dao.ComplementoRepository;
 import com.cocinarubi.dao.DesayunoRepository;
@@ -53,7 +53,7 @@ public class PaqueteTemplateServiceTest {
         dto.setDiasHabilitados("LUN,MAR,MIE,JUE,VIE");
         dto.setComidasPorDia(1);
         dto.setEstatus(Estatus.DISPONIBLE);
-        dto.setComidas(List.of(new PaqueteTemplateLineaRequestDTO(TipoLineaCombo.COMIDA, 1, 1)));
+        dto.setComidas(List.of(new PaqueteTemplateLineaRequestDTO(CategoriaProducto.COMIDA, 1, 1)));
         return dto;
     }
 
@@ -130,7 +130,7 @@ public class PaqueteTemplateServiceTest {
     @DisplayName("save - rechaza líneas que referencian comidas inexistentes")
     public void save_comidaInexistente() {
         PaqueteTemplateRequestDTO dto = dtoValido();
-        dto.setComidas(List.of(new PaqueteTemplateLineaRequestDTO(TipoLineaCombo.COMIDA, 999, 1)));
+        dto.setComidas(List.of(new PaqueteTemplateLineaRequestDTO(CategoriaProducto.COMIDA, 999, 1)));
         when(comidaRepository.findAllById(anyIterable())).thenReturn(List.of());
 
         BusinessException ex = assertThrows(BusinessException.class,

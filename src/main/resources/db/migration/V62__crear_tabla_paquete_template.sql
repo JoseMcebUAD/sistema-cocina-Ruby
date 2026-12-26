@@ -26,7 +26,7 @@ CREATE TABLE paquete_template_comida (
     id_paquete_template_comida INT          NOT NULL AUTO_INCREMENT,
     id_paquete_template        INT          NOT NULL,
     tipo_producto              VARCHAR(20)  NOT NULL
-        COMMENT 'COMIDA | DESAYUNO | COMPLEMENTO | PRODUCTO_COCINA (TipoLineaCombo)',
+        COMMENT 'COMIDA | DESAYUNO | COMPLEMENTO | PRODUCTO_COCINA (CategoriaProducto)',
     id_producto                INT          NOT NULL,
     cantidad                   INT          NOT NULL DEFAULT 1,
     PRIMARY KEY (id_paquete_template_comida),

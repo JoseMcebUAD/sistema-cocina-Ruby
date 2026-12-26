@@ -1,6 +1,6 @@
 package com.cocinarubi.presentation.dto.request;
 
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -10,7 +10,7 @@ public class PaqueteTemplateLineaRequestDTO {
 
     @NotNull(message = "El tipo de producto no puede ser nulo")
     @JsonProperty("tipoProducto")
-    private TipoLineaCombo tipoProducto;
+    private CategoriaProducto tipoProducto;
 
     @NotNull(message = "El id del producto no puede ser nulo")
     @Positive(message = "El id del producto debe ser mayor a cero")
@@ -24,14 +24,14 @@ public class PaqueteTemplateLineaRequestDTO {
 
     public PaqueteTemplateLineaRequestDTO() {}
 
-    public PaqueteTemplateLineaRequestDTO(TipoLineaCombo tipoProducto, Integer idProducto, Integer cantidad) {
+    public PaqueteTemplateLineaRequestDTO(CategoriaProducto tipoProducto, Integer idProducto, Integer cantidad) {
         this.tipoProducto = tipoProducto;
         this.idProducto = idProducto;
         this.cantidad = cantidad;
     }
 
-    public TipoLineaCombo getTipoProducto() { return tipoProducto; }
-    public void setTipoProducto(TipoLineaCombo tipoProducto) { this.tipoProducto = tipoProducto; }
+    public CategoriaProducto getTipoProducto() { return tipoProducto; }
+    public void setTipoProducto(CategoriaProducto tipoProducto) { this.tipoProducto = tipoProducto; }
 
     public Integer getIdProducto() { return idProducto; }
     public void setIdProducto(Integer idProducto) { this.idProducto = idProducto; }
