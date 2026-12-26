@@ -22,6 +22,7 @@ import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.domain.service.web.PedidoWebService;
+import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.exception.ErrorCode;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
@@ -54,7 +55,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -502,5 +505,53 @@ public class PedidoWebServiceTest {
                 () -> pedidoWebService.update(ID_PEDIDO, dto));
         assertTrue(ex.getMessage().contains(MSG_HORARIO_NO_HAY_SERVICIO),
                 "EFECTIVO pagado no activa el guard HU34; mensaje real: " + ex.getMessage());
+    }
+
+    // ── HU37 — confirmarACocina: auto-impresión para EFECTIVO y MERCADO_PAGO ──
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con pedido MERCADO_PAGO emite PedidoAutoImpresionJefaEvent")
+    public void confirmarACocina_pedidoMercadoPago_emiteAutoImpresion_HU37() {
+        Pedido pedidoMP = Pedido.builder()
+                .idPedido(300)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .pagado(true)
+                .build();
+
+        pedidoWebService.confirmarACocina(List.of(pedidoMP));
+
+        verify(eventPublisher).publishEvent(argThat(
+                e -> e instanceof PedidoAutoImpresionJefaEvent
+                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == 300));
+    }
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con pedido EFECTIVO sigue emitiendo (sin regresión)")
+    public void confirmarACocina_pedidoEfectivo_emiteAutoImpresion_sinRegresion() {
+        Pedido pedidoEfectivo = Pedido.builder()
+                .idPedido(301)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .pagado(true)
+                .build();
+
+        pedidoWebService.confirmarACocina(List.of(pedidoEfectivo));
+
+        verify(eventPublisher).publishEvent(argThat(
+                e -> e instanceof PedidoAutoImpresionJefaEvent
+                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == 301));
+    }
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con pedido TRANSFERENCIA NO emite auto-impresión")
+    public void confirmarACocina_pedidoTransferencia_noEmiteAutoImpresion() {
+        Pedido pedidoTransferencia = Pedido.builder()
+                .idPedido(302)
+                .metodoPagoPrincipal(MetodoPago.TRANSFERENCIA)
+                .pagado(false)
+                .build();
+
+        pedidoWebService.confirmarACocina(List.of(pedidoTransferencia));
+
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
     }
 }

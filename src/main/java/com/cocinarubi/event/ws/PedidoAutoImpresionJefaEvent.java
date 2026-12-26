@@ -6,14 +6,12 @@ import org.springframework.context.ApplicationEvent;
  * Evento publicado cuando un pedido WEB requiere auto-impresión en el dispositivo
  * JEFA. Capa: Event — señal para que el listener dispare la auto-impresión.
  *
- * <p>Se publica en dos puntos del flujo:
- * <ul>
- *   <li>Al sellar la ventana de edición en {@code VentanaConfirmacionScheduler}
- *       para pedidos EFECTIVO (ya pagados desde el inicio).</li>
- *   <li>Al confirmar el pago en {@code MercadoPagoService.aplicarAprobacionPedido}
- *       para pedidos MERCADO_PAGO (HU105 / card 105 — alinea la auto-impresión
- *       MP con la EFECTIVO para evitar fricción operativa diaria).</li>
- * </ul>
+ * <p>Se publica en un único punto del flujo:
+ * {@code PedidoWebService.confirmarACocina}, invocado por
+ * {@code VentanaConfirmacionScheduler} al sellar la ventana de edición del cliente.
+ * Aplica a pedidos EFECTIVO (ya pagados desde el inicio) y MERCADO_PAGO (pagados
+ * por webhook; HU37 alinea el momento de impresión con la confirmación a cocina
+ * para que el ticket y el pedido lleguen a la cola al mismo tiempo).</p>
  *
  * <p>Solo imprime si existe una sesión JEFA activa al momento del listener
  * ({@link PedidoAutoImpresionJefaListener}). La decisión de imprimir se delega al

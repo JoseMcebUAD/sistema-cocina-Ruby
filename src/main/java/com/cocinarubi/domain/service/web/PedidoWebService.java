@@ -121,12 +121,15 @@ public class PedidoWebService extends PedidoService {
      * Cierra la ventana de prórroga de un lote de pedidos: sella su
      * {@code confirmadoCocinaEn}, dispara un único {@link PedidoWebActualizadoEvent}
      * para refrescar el dashboard mobile y un {@link PedidoAutoImpresionJefaEvent}
-     * por cada pedido en EFECTIVO para que la jefa imprima su ticket final.
+     * por cada pedido en EFECTIVO o MERCADO_PAGO para que la jefa imprima su ticket.
      *
      * <p>Lo llama {@code VentanaConfirmacionScheduler} cuando detecta pedidos cuyo
      * sello de creación supera {@link #VENTANA_CONFIRMACION_MINUTOS}. El broadcast
      * STOMP sale una sola vez por ciclo aunque se confirmen N pedidos, para no
-     * inundar al cliente del WebSocket con N copias del mismo "pedidos cambiaron".
+     * inundar al cliente del WebSocket con N copias del mismo "pedidos cambiaron".</p>
+     *
+     * <p>HU37: MERCADO_PAGO se imprime aquí (no en el webhook) para que el ticket
+     * llegue al mismo tiempo que el pedido aparece en la cola de cocina.</p>
      */
     @Transactional
     public void confirmarACocina(List<Pedido> pedidos) {
@@ -141,9 +144,12 @@ public class PedidoWebService extends PedidoService {
         // Un único refresh del listado de pedidos WEB sin imprimir (contador + lista)
         eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
 
-        // Auto-impresión: mismo criterio que antes en save() — solo EFECTIVO
+        // HU37: auto-impresión para EFECTIVO y MERCADO_PAGO al sellar la ventana.
+        // MP difiere la impresión al scheduler (en vez de disparar al webhook) para
+        // que el ticket llegue al mismo tiempo que el pedido aparece en la cola.
         for (Pedido pedido : pedidos) {
-            if (MetodoPago.EFECTIVO.equals(pedido.getMetodoPagoPrincipal())) {
+            if (MetodoPago.EFECTIVO.equals(pedido.getMetodoPagoPrincipal())
+                    || MetodoPago.MERCADO_PAGO.equals(pedido.getMetodoPagoPrincipal())) {
                 eventPublisher.publishEvent(
                         new PedidoAutoImpresionJefaEvent(this, pedido.getIdPedido()));
             }

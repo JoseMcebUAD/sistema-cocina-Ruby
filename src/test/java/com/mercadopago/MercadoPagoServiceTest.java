@@ -304,10 +304,12 @@ class MercadoPagoServiceTest {
                 "HU33: webhook duplicado sobre pedido ya pagado no debe reiniciar la ventana");
     }
 
-    // ── HU105 — Auto-impresion al llegar el webhook ──────────────────────────
+    // ── HU105/HU37 — Auto-impresion diferida al scheduler ───────────────────
 
     @Test
-    void pagoApproved_emitePedidoAutoImpresionJefaEvent_HU105() throws Exception {
+    void pagoApproved_noEmitePedidoAutoImpresionJefaEvent_HU37() throws Exception {
+        // HU37: la auto-impresión de MERCADO_PAGO se difiere al scheduler;
+        // el webhook solo setea pagado + fechaInicioVentana.
         String paymentId = "150";
         String secret = "s";
         String reqId = "r105";
@@ -330,14 +332,9 @@ class MercadoPagoServiceTest {
 
         service.procesarNotificacion(paymentId, "ts=800,v1=" + sig, reqId);
 
-        // publishEvent se invoca DOS veces en el path approved:
-        //   1) PedidoWebActualizadoEvent — refresco de dashboard mobile
-        //   2) PedidoAutoImpresionJefaEvent — HU105
-        // argThat filtra por tipo para contar solo las de HU105 y evitar el
-        // "wanted 1 but was 2" que da ArgumentCaptor.capture() sin filtro.
-        verify(eventPublisher).publishEvent(org.mockito.ArgumentMatchers.argThat(
-                e -> e instanceof PedidoAutoImpresionJefaEvent
-                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == 200));
+        // Solo PedidoWebActualizadoEvent debe publicarse; PedidoAutoImpresionJefaEvent
+        // queda diferido al VentanaConfirmacionScheduler (HU37).
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
     }
 
     @Test
