@@ -71,6 +71,7 @@ public class OfertaWebSeleccionIntegrationTest {
         String ofertaSinJson = String.format(Locale.US, """
                 {
                   "nombre": "Oferta WEB Test Sin Restriccion",
+                  "tipo": "REGLA",
                   "precioOferta": %.2f,
                   "prioridad": 20,
                   "activo": true,
@@ -89,6 +90,7 @@ public class OfertaWebSeleccionIntegrationTest {
         String ofertaDomJson = String.format(Locale.US, """
                 {
                   "nombre": "Oferta WEB Test Solo Domicilio",
+                  "tipo": "REGLA",
                   "precioOferta": %.2f,
                   "prioridad": 21,
                   "activo": true,

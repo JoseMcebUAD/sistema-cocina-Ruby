@@ -96,6 +96,7 @@ public class OfertaPedidoIntegrationTest {
         String ofertaJson = String.format(Locale.US, """
                 {
                   "nombre": "Oferta Integ Test",
+                  "tipo": "REGLA",
                   "descripcion": "Comida FIJA + bebida",
                   "precioOferta": %.2f,
                   "prioridad": 5,
@@ -298,6 +299,7 @@ public class OfertaPedidoIntegrationTest {
         String ofertaJson = """
                 {
                   "nombre": "Oferta Inactiva Test",
+                  "tipo": "REGLA",
                   "precioOferta": 50.00,
                   "prioridad": 0,
                   "activo": false,
@@ -388,6 +390,7 @@ public class OfertaPedidoIntegrationTest {
         String ofertaJson = """
                 {
                   "nombre": "Oferta Solo Domicilio",
+                  "tipo": "REGLA",
                   "precioOferta": 40.00,
                   "prioridad": 1,
                   "activo": true,
