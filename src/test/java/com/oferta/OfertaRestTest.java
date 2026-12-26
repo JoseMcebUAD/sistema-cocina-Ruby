@@ -52,6 +52,7 @@ public class OfertaRestTest {
         String json = """
                 {
                   "nombre": "Oferta REST Test",
+                  "tipo": "REGLA",
                   "descripcion": "Comida FIJA + cualquier producto de cocina",
                   "precioOferta": 65.00,
                   "prioridad": 5,
@@ -70,6 +71,7 @@ public class OfertaRestTest {
         createdId = data.get("idOferta").asInt();
         assertTrue(createdId > 0);
         assertEquals("Oferta REST Test", data.get("nombre").asText());
+        assertEquals("REGLA", data.get("tipo").asText());
         assertEquals(65.00, data.get("precioOferta").asDouble(), 0.01);
         assertTrue(data.get("activo").asBoolean());
         assertEquals(2, data.get("lineas").size());
@@ -96,6 +98,7 @@ public class OfertaRestTest {
         String json = """
                 {
                   "nombre": "Oferta REST Test Actualizada",
+                  "tipo": "REGLA",
                   "precioOferta": 70.00,
                   "prioridad": 10,
                   "activo": true,
@@ -156,6 +159,7 @@ public class OfertaRestTest {
         String json = """
                 {
                   "nombre": "Oferta Inválida",
+                  "tipo": "REGLA",
                   "precioOferta": 50.00,
                   "prioridad": 0,
                   "activo": true,
@@ -177,6 +181,7 @@ public class OfertaRestTest {
         String json = """
                 {
                   "nombre": "Oferta Restringida Domicilio",
+                  "tipo": "REGLA",
                   "precioOferta": 60.00,
                   "prioridad": 1,
                   "activo": true,
@@ -220,6 +225,10 @@ public class OfertaRestTest {
         for (JsonNode oferta : data) {
             assertTrue(oferta.has("idOferta"), "cada oferta debe tener idOferta");
             assertTrue(oferta.has("nombre"), "cada oferta debe tener nombre");
+            assertTrue(oferta.has("tipo"), "cada oferta debe tener tipo (COMBO|REGLA)");
+            String tipo = oferta.get("tipo").asText();
+            assertTrue("COMBO".equals(tipo) || "REGLA".equals(tipo),
+                    "tipo debe ser COMBO o REGLA, fue: " + tipo);
             assertTrue(oferta.has("precioOferta"), "cada oferta debe tener precioOferta");
             assertTrue(oferta.has("lineas"), "cada oferta debe tener lineas");
         }

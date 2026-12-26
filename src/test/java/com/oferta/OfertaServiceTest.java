@@ -2,6 +2,7 @@ package com.oferta;
 
 import com.cocinarubi.DBConstants.ModoMatchOferta;
 import com.cocinarubi.DBConstants.TipoComida;
+import com.cocinarubi.DBConstants.TipoOferta;
 import com.cocinarubi.DBConstants.TipoPedido;
 import com.cocinarubi.dao.OfertaRepository;
 import com.cocinarubi.domain.entity.Oferta;
@@ -60,6 +61,7 @@ public class OfertaServiceTest {
 
         OfertaRequestDTO dto = new OfertaRequestDTO();
         dto.setNombre("Oferta Test");
+        dto.setTipo(TipoOferta.REGLA);
         dto.setDescripcion("Descripcion de prueba");
         dto.setPrecioOferta(new BigDecimal("75.00"));
         dto.setPrioridad(5);
@@ -70,7 +72,8 @@ public class OfertaServiceTest {
 
     private Oferta buildEntity() {
         return Oferta.builder()
-                .idOferta(1).nombre("Oferta Test").descripcion("Descripcion de prueba")
+                .idOferta(1).nombre("Oferta Test").tipo(TipoOferta.REGLA)
+                .descripcion("Descripcion de prueba")
                 .precioOferta(new BigDecimal("75.00")).prioridad(5).activo(true).build();
     }
 
@@ -270,14 +273,14 @@ public class OfertaServiceTest {
     private Oferta buildEntityVencida() {
         LocalDate hoy = LocalDate.now(Constants.ZONA_MERIDA);
         return Oferta.builder()
-                .idOferta(2).nombre("Oferta Vencida").activo(true)
+                .idOferta(2).nombre("Oferta Vencida").tipo(TipoOferta.REGLA).activo(true)
                 .precioOferta(new BigDecimal("60.00")).prioridad(3)
                 .fechaInicio(hoy.minusDays(10)).fechaFin(hoy.minusDays(1)).build();
     }
 
     private Oferta buildEntityFutura() {
         return Oferta.builder()
-                .idOferta(3).nombre("Oferta Futura").activo(true)
+                .idOferta(3).nombre("Oferta Futura").tipo(TipoOferta.REGLA).activo(true)
                 .precioOferta(new BigDecimal("50.00")).prioridad(2)
                 .fechaInicio(LocalDate.now(Constants.ZONA_MERIDA).plusDays(5)).build();
     }

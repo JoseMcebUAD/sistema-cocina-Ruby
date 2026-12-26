@@ -20,7 +20,6 @@ import com.cocinarubi.domain.entity.Desayuno;
 import com.cocinarubi.domain.entity.ProductoCocina;
 import com.cocinarubi.domain.interfaces.IMenuWebService;
 import com.cocinarubi.domain.service.AnuncioService;
-import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.domain.service.OfertaService;
 import com.cocinarubi.presentation.dto.response.AnuncioResponseDTO;
 import com.cocinarubi.presentation.dto.response.BasicoResponseDTO;
@@ -70,7 +69,6 @@ public class MenuWebService implements IMenuWebService {
     private final ComidaRepository comidaRepository;
     private final BasicoRepository basicoRepository;
     private final DesayunoRepository desayunoRepository;
-    private final ComboService comboService;
     private final ProductoCocinaRepository productoCocinaRepository;
     private final ComplementoRepository complementoRepository;
     private final ArchivoRepository archivoRepository;
@@ -80,7 +78,6 @@ public class MenuWebService implements IMenuWebService {
     public MenuWebService(ComidaRepository comidaRepository,
                           BasicoRepository basicoRepository,
                           DesayunoRepository desayunoRepository,
-                          ComboService comboService,
                           ProductoCocinaRepository productoCocinaRepository,
                           ComplementoRepository complementoRepository,
                           ArchivoRepository archivoRepository,
@@ -89,7 +86,6 @@ public class MenuWebService implements IMenuWebService {
         this.comidaRepository = comidaRepository;
         this.basicoRepository = basicoRepository;
         this.desayunoRepository = desayunoRepository;
-        this.comboService = comboService;
         this.productoCocinaRepository = productoCocinaRepository;
         this.complementoRepository = complementoRepository;
         this.archivoRepository = archivoRepository;
@@ -135,8 +131,8 @@ public class MenuWebService implements IMenuWebService {
                 .map(d -> toDesayunoDTO(d, portadasDesayuno))
                 .collect(Collectors.toList());
 
-        // ComboService.findDisponibles aplica resolverNombres internamente (evita N+1).
-        List<ComboResponseDTO> combos = comboService.findDisponibles();
+        // El módulo Combo desaparece: las ofertas tipo COMBO viajan dentro de `ofertas`.
+        List<ComboResponseDTO> combos = List.of();
 
         List<CategoriaMenuDTO> categorias = buildCategorias(pcEntities, portadasPc);
 
@@ -153,9 +149,6 @@ public class MenuWebService implements IMenuWebService {
                 .collect(Collectors.toMap(Comida::getIdComida, Comida::getNombreComida));
         Map<Integer, String> nombrePorBasico = basicoEntities.stream()
                 .collect(Collectors.toMap(Basico::getIdBasico, b -> b.getComida().getNombreComida()));
-        // ComboResponseDTO.getDescripcion() es el nombre visible del paquete
-        Map<Integer, String> nombrePorCombo = combos.stream()
-                .collect(Collectors.toMap(ComboResponseDTO::getIdCombo, ComboResponseDTO::getDescripcion));
         Map<Integer, String> nombrePorProducto = pcEntities.stream()
                 .collect(Collectors.toMap(ProductoCocina::getIdProductoCocina, ProductoCocina::getNombreProducto));
         // Dedup: si dos productos comparten categoría, el primero gana (misma categoría → mismo nombre)
@@ -167,7 +160,7 @@ public class MenuWebService implements IMenuWebService {
 
         // OfertaService: ofertas activas con líneas de matching traducidas a texto legible
         List<OfertaMenuDTO> ofertas = ofertaService.findActivas().stream()
-                .map(o -> toOfertaMenuDTO(o, nombrePorComida, nombrePorBasico, nombrePorCombo,
+                .map(o -> toOfertaMenuDTO(o, nombrePorComida, nombrePorBasico,
                         nombrePorProducto, nombrePorCategoria))
                 .collect(Collectors.toList());
 
@@ -204,14 +197,11 @@ public class MenuWebService implements IMenuWebService {
         List<Basico> basicoEntities = basicoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE);
         List<ProductoCocina> pcEntities = productoCocinaRepository
                 .findDisponiblesOrdenadosConCategoria(Estatus.DISPONIBLE);
-        List<ComboResponseDTO> combos = comboService.findDisponibles();
 
         Map<Integer, String> nombrePorComida = comidaEntities.stream()
                 .collect(Collectors.toMap(Comida::getIdComida, Comida::getNombreComida));
         Map<Integer, String> nombrePorBasico = basicoEntities.stream()
                 .collect(Collectors.toMap(Basico::getIdBasico, b -> b.getComida().getNombreComida()));
-        Map<Integer, String> nombrePorCombo = combos.stream()
-                .collect(Collectors.toMap(ComboResponseDTO::getIdCombo, ComboResponseDTO::getDescripcion));
         Map<Integer, String> nombrePorProducto = pcEntities.stream()
                 .collect(Collectors.toMap(ProductoCocina::getIdProductoCocina, ProductoCocina::getNombreProducto));
         Map<Integer, String> nombrePorCategoria = pcEntities.stream()
@@ -221,7 +211,7 @@ public class MenuWebService implements IMenuWebService {
                         (a, b) -> a));
 
         return filtradas.stream()
-                .map(o -> toOfertaMenuDTO(o, nombrePorComida, nombrePorBasico, nombrePorCombo,
+                .map(o -> toOfertaMenuDTO(o, nombrePorComida, nombrePorBasico,
                         nombrePorProducto, nombrePorCategoria))
                 .collect(Collectors.toList());
     }
@@ -391,20 +381,20 @@ public class MenuWebService implements IMenuWebService {
     private OfertaMenuDTO toOfertaMenuDTO(OfertaResponseDTO oferta,
                                            Map<Integer, String> nombrePorComida,
                                            Map<Integer, String> nombrePorBasico,
-                                           Map<Integer, String> nombrePorCombo,
                                            Map<Integer, String> nombrePorProducto,
                                            Map<Integer, String> nombrePorCategoria) {
         List<OfertaLineaMenuDTO> lineas = oferta.getLineas().stream()
                 .map(l -> new OfertaLineaMenuDTO(
                         l.getCantidad(),
-                        resolverDescripcion(l, nombrePorComida, nombrePorBasico, nombrePorCombo,
+                        resolverDescripcion(l, nombrePorComida, nombrePorBasico,
                                 nombrePorProducto, nombrePorCategoria),
                         resolverTipoEntidad(l.getModoMatch()),
                         resolverIdReferencia(l),
                         resolverTipoComidaFiltro(l)))
                 .collect(Collectors.toList());
-        return new OfertaMenuDTO(oferta.getIdOferta(), oferta.getNombre(), oferta.getDescripcion(),
-                oferta.getPrecioOferta(), oferta.getTiposPedidoRestriccion(), lineas);
+        return new OfertaMenuDTO(oferta.getIdOferta(), oferta.getNombre(), oferta.getTipo(),
+                oferta.getDescripcion(), oferta.getPrecioOferta(),
+                oferta.getTiposPedidoRestriccion(), lineas);
     }
 
     /**
@@ -415,7 +405,6 @@ public class MenuWebService implements IMenuWebService {
     private String resolverDescripcion(OfertaLineaResponseDTO linea,
                                         Map<Integer, String> nombrePorComida,
                                         Map<Integer, String> nombrePorBasico,
-                                        Map<Integer, String> nombrePorCombo,
                                         Map<Integer, String> nombrePorProducto,
                                         Map<Integer, String> nombrePorCategoria) {
         return switch (linea.getModoMatch()) {
@@ -424,7 +413,7 @@ public class MenuWebService implements IMenuWebService {
                                                 ? "Comida del Día" : "Comida Especial";
             case BASICO_ESPECIFICO        -> nombrePorBasico.getOrDefault(linea.getIdReferencia(), "Básico");
             case BASICO_GENERAL           -> "Básico (cualquiera)";
-            case COMBO_ESPECIFICO         -> nombrePorCombo.getOrDefault(linea.getIdReferencia(), "Combo");
+            case COMBO_ESPECIFICO         -> "Combo";
             case COMBO_GENERAL            -> "Combo (cualquiera)";
             case PRODUCTO_ESPECIFICO      -> nombrePorProducto.getOrDefault(linea.getIdReferencia(), "Producto");
             case PRODUCTO_POR_CATEGORIA   -> nombrePorCategoria.getOrDefault(linea.getIdReferencia(), "Producto de categoría");
