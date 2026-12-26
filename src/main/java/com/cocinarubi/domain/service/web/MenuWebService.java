@@ -297,6 +297,12 @@ public class MenuWebService implements IMenuWebService {
                 c.getLimiteComplemento());
 
         dto.setUrlImagen(portadas.get(c.getIdComida()));
+        // Sin esto el campo viaja en null y el carrito web no puede saber que
+        // comidas cubre la suscripcion semanal: su badge exige tipoComida FIJA,
+        // igual que SuscripcionSemanalService.simular(), asi que la condicion
+        // no se cumplia nunca y el badge no se pintaba para nadie. La columna
+        // es NOT NULL DEFAULT 'FIJA' desde la V41: el valor se perdia aca.
+        dto.setTipoComida(c.getTipoComida());
         dto.setDescuentoActivo(c.isDescuentoActivo());
         dto.setDescripcionDescuento(c.getDescripcionDescuento());
         dto.setPrecioDescuento(c.getPrecioDescuento());

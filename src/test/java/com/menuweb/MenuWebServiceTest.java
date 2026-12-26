@@ -1,6 +1,7 @@
 package com.menuweb;
 
 import com.cocinarubi.DBConstants.Estatus;
+import com.cocinarubi.DBConstants.TipoComida;
 import com.cocinarubi.dao.ArchivoRepository;
 import com.cocinarubi.dao.BasicoRepository;
 import com.cocinarubi.dao.ComidaRepository;
@@ -12,6 +13,7 @@ import com.cocinarubi.domain.service.AnuncioService;
 import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.domain.service.OfertaService;
 import com.cocinarubi.domain.service.web.MenuWebService;
+import com.cocinarubi.presentation.dto.response.ComidaMenuItemDTO;
 import com.cocinarubi.presentation.dto.response.MenuWebResponseDTO;
 import com.testutil.PedidoMocks;
 import org.junit.jupiter.api.DisplayName;
@@ -171,6 +173,31 @@ public class MenuWebServiceTest {
         assertTrue(result.getCategorias().isEmpty());
 
         System.out.println("[OK] menú vacío retorna listas vacías en las 5 secciones, sin nulls");
+    }
+
+    @Test
+    @DisplayName("getMenu - la comida expone tipoComida (el carrito lo necesita para el badge)")
+    public void getMenu_comida_exponeTipoComida() {
+        // Regresion: toComidaDTO no copiaba tipoComida, asi que /menu-web lo
+        // devolvia siempre null. El carrito web marca con un badge las comidas
+        // que cubre la suscripcion y para eso exige FIJA, la misma regla que
+        // aplica SuscripcionSemanalService.simular(); con null la condicion no
+        // se cumplia nunca y el badge no aparecia para nadie, en ningun entorno.
+        when(comidaRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE))
+                .thenReturn(List.of(PedidoMocks.comida()));
+        when(basicoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE)).thenReturn(List.of());
+        when(desayunoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE)).thenReturn(List.of());
+        when(comboService.findDisponibles()).thenReturn(List.of());
+        when(productoCocinaRepository.findDisponiblesOrdenadosConCategoria(Estatus.DISPONIBLE))
+                .thenReturn(List.of());
+
+        MenuWebResponseDTO result = menuWebService.getMenu();
+
+        ComidaMenuItemDTO comida = result.getComidas().get(0);
+        assertNotNull(comida.getTipoComida(), "tipoComida no debe viajar en null");
+        assertEquals(TipoComida.FIJA, comida.getTipoComida());
+
+        System.out.println("[OK] la comida del menu web expone tipoComida = FIJA");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
