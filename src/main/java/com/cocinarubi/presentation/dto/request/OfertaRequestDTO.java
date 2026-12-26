@@ -1,5 +1,6 @@
 package com.cocinarubi.presentation.dto.request;
 
+import com.cocinarubi.DBConstants.TipoOferta;
 import com.cocinarubi.DBConstants.TipoPedido;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
@@ -22,6 +23,10 @@ public class OfertaRequestDTO {
     @Size(max = 150, message = "El nombre no puede superar 150 caracteres")
     @JsonProperty("nombre")
     private String nombre;
+
+    @NotNull(message = "El tipo de oferta no puede ser nulo")
+    @JsonProperty("tipo")
+    private TipoOferta tipo;
 
     @Size(max = 400, message = "La descripción no puede superar 400 caracteres")
     @JsonProperty("descripcion")
@@ -57,6 +62,9 @@ public class OfertaRequestDTO {
 
     public String getNombre() { return nombre; }
     public void setNombre(String nombre) { this.nombre = nombre; }
+
+    public TipoOferta getTipo() { return tipo; }
+    public void setTipo(TipoOferta tipo) { this.tipo = tipo; }
 
     public String getDescripcion() { return descripcion; }
     public void setDescripcion(String descripcion) { this.descripcion = descripcion; }

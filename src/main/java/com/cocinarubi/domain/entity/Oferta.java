@@ -1,5 +1,6 @@
 package com.cocinarubi.domain.entity;
 
+import com.cocinarubi.DBConstants.TipoOferta;
 import com.cocinarubi.DBConstants.TipoPedido;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
@@ -43,6 +44,14 @@ public class Oferta {
 
     @Column(name = "nombre")
     private String nombre;
+
+    /**
+     * Discriminador entre combo (elegido por el cliente) y regla de matching
+     * (detectada por el backend). Ver {@link TipoOferta}.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "tipo")
+    private TipoOferta tipo;
 
     @Column(name = "descripcion")
     private String descripcion;

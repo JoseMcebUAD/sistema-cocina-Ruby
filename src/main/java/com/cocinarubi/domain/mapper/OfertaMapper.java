@@ -25,6 +25,7 @@ public class OfertaMapper {
     public Oferta toEntity(OfertaRequestDTO dto) {
         Oferta oferta = Oferta.builder()
                 .nombre(dto.getNombre())
+                .tipo(dto.getTipo())
                 .descripcion(dto.getDescripcion())
                 .precioOferta(dto.getPrecioOferta())
                 .prioridad(dto.getPrioridad())
@@ -54,6 +55,7 @@ public class OfertaMapper {
         OfertaResponseDTO dto = new OfertaResponseDTO();
         dto.setIdOferta(oferta.getIdOferta());
         dto.setNombre(oferta.getNombre());
+        dto.setTipo(oferta.getTipo());
         dto.setDescripcion(oferta.getDescripcion());
         dto.setPrecioOferta(oferta.getPrecioOferta());
         dto.setPrioridad(oferta.getPrioridad());

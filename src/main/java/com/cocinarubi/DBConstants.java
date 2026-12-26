@@ -83,6 +83,17 @@ public class DBConstants {
     public enum TipoEntidadOferta { COMIDA, PRODUCTO_COCINA, BASICO, COMBO }
 
     /**
+     * Discriminador de {@link com.cocinarubi.domain.entity.Oferta}.
+     * <ul>
+     *   <li>{@code COMBO} — el cliente la elige explícitamente desde el catálogo (reemplazo
+     *       del antiguo módulo Combo).</li>
+     *   <li>{@code REGLA} — el backend la detecta automáticamente al guardar el pedido si
+     *       las líneas coinciden con el matching definido.</li>
+     * </ul>
+     */
+    public enum TipoOferta { COMBO, REGLA }
+
+    /**
      * Modo de matching de una línea ({@code oferta_linea}) dentro de una {@code Oferta}.
      *
      * <p>El campo {@code id_referencia} en la línea se interpreta según el modo:
