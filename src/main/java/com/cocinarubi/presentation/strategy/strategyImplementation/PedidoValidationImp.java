@@ -342,6 +342,10 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
      */
     private void validarPagoClienteNoExcedaTotal(PedidoRequestDTO dto) {
         if (dto.getPagoClientePrincipal() == null) return;
+        // Canal WEB: los precios se resuelven desde el catálogo después de esta validación;
+        // el DTO llega sin precioUnitario en las líneas, así que calcularPrecioFinalOrden
+        // devolvería 0 y rechazaría cualquier pagoClientePrincipal > 0.
+        if (PedidoCreadoDesde.WEB.equals(dto.getPedidoCreadoDesde())) return;
 
         BigDecimal precioFinalOrden = calcularPrecioFinalOrden(dto);
 
