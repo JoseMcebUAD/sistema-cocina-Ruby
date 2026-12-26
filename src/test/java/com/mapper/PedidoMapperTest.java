@@ -8,7 +8,6 @@ import com.cocinarubi.domain.entity.MercadoPagoTransaccion.TipoEntidad;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.mapper.OfertaMapper;
 import com.cocinarubi.domain.mapper.PedidoMapper;
-import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -35,7 +34,6 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 public class PedidoMapperTest {
 
-    @Mock private ComboService comboService;
     @Mock private ClienteRepository clienteRepository;
     @Mock private OfertaMapper ofertaMapper;
     @Mock private MercadoPagoTransaccionRepository transaccionRepository;
@@ -47,7 +45,7 @@ public class PedidoMapperTest {
 
     @BeforeEach
     void setUp() {
-        pedidoMapper = new PedidoMapper(comboService, clienteRepository, ofertaMapper, transaccionRepository);
+        pedidoMapper = new PedidoMapper(clienteRepository, ofertaMapper, transaccionRepository);
         // Mínimo para que el mapper no lance NPE; lenient porque no todos los tests
         // ejercen todos los getters directamente.
         lenient().when(pedido.getIdPedido()).thenReturn(ID_PEDIDO);
@@ -55,7 +53,6 @@ public class PedidoMapperTest {
         lenient().when(pedido.getDesayunosPedido()).thenReturn(List.of());
         lenient().when(pedido.getBasicosPedido()).thenReturn(List.of());
         lenient().when(pedido.getProductosCocina()).thenReturn(List.of());
-        lenient().when(pedido.getCombosPedido()).thenReturn(List.of());
         lenient().when(pedido.getTarifasEspeciales()).thenReturn(List.of());
         lenient().when(pedido.getOfertasPedido()).thenReturn(List.of());
         lenient().when(pedido.getPedidoDomicilio()).thenReturn(null);

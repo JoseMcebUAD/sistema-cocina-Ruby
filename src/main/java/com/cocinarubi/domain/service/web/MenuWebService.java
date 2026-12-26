@@ -28,7 +28,6 @@ import com.cocinarubi.presentation.dto.response.OfertaLineaResponseDTO;
 import com.cocinarubi.presentation.dto.response.OfertaMenuDTO;
 import com.cocinarubi.presentation.dto.response.OfertaResponseDTO;
 import com.cocinarubi.presentation.dto.response.CategoriaMenuDTO;
-import com.cocinarubi.presentation.dto.response.ComboResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComidaMenuItemDTO;
 import com.cocinarubi.presentation.dto.response.ComplementoPredeterminadoResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComplementoResponseDTO;
@@ -131,9 +130,6 @@ public class MenuWebService implements IMenuWebService {
                 .map(d -> toDesayunoDTO(d, portadasDesayuno))
                 .collect(Collectors.toList());
 
-        // El módulo Combo desaparece: las ofertas tipo COMBO viajan dentro de `ofertas`.
-        List<ComboResponseDTO> combos = List.of();
-
         List<CategoriaMenuDTO> categorias = buildCategorias(pcEntities, portadasPc);
 
         // ComplementoRepository: lista todos los complementos DISPONIBLE ordenados alfabéticamente
@@ -164,7 +160,7 @@ public class MenuWebService implements IMenuWebService {
                         nombrePorProducto, nombrePorCategoria))
                 .collect(Collectors.toList());
 
-        return new MenuWebResponseDTO(comidas, basicos, desayunos, combos, categorias, complementos, anuncios, ofertas);
+        return new MenuWebResponseDTO(comidas, basicos, desayunos, categorias, complementos, anuncios, ofertas);
     }
 
     /**
@@ -413,8 +409,6 @@ public class MenuWebService implements IMenuWebService {
                                                 ? "Comida del Día" : "Comida Especial";
             case BASICO_ESPECIFICO        -> nombrePorBasico.getOrDefault(linea.getIdReferencia(), "Básico");
             case BASICO_GENERAL           -> "Básico (cualquiera)";
-            case COMBO_ESPECIFICO         -> "Combo";
-            case COMBO_GENERAL            -> "Combo (cualquiera)";
             case PRODUCTO_ESPECIFICO      -> nombrePorProducto.getOrDefault(linea.getIdReferencia(), "Producto");
             case PRODUCTO_POR_CATEGORIA   -> nombrePorCategoria.getOrDefault(linea.getIdReferencia(), "Producto de categoría");
             case PRODUCTO_POR_SUBCATEGORIA -> "Producto de subcategoría";
@@ -427,7 +421,6 @@ public class MenuWebService implements IMenuWebService {
         return switch (modoMatch) {
             case COMIDA_ESPECIFICA, COMIDA_POR_TIPO                              -> "COMIDA";
             case BASICO_ESPECIFICO, BASICO_GENERAL                               -> "BASICO";
-            case COMBO_ESPECIFICO, COMBO_GENERAL                                 -> "COMBO";
             case PRODUCTO_ESPECIFICO, PRODUCTO_POR_CATEGORIA,
                  PRODUCTO_POR_SUBCATEGORIA, PRODUCTO_GENERAL                     -> "PRODUCTO_COCINA";
         };
@@ -440,7 +433,7 @@ public class MenuWebService implements IMenuWebService {
     private Integer resolverIdReferencia(OfertaLineaResponseDTO linea) {
         return switch (linea.getModoMatch()) {
             case COMIDA_ESPECIFICA, BASICO_ESPECIFICO,
-                 COMBO_ESPECIFICO, PRODUCTO_ESPECIFICO,
+                 PRODUCTO_ESPECIFICO,
                  PRODUCTO_POR_CATEGORIA                -> linea.getIdReferencia();
             default                                    -> null;
         };

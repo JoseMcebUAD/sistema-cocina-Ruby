@@ -179,7 +179,6 @@ public class AuditAspect {
             "getIdProductoCocinaPedido", "getIdPedidoDomicilio",
             "getIdArchivo", "getIdArchivoModulo", "getIdRol",
             "getIdCategoria", "getIdSubcategoria",
-            "getIdCombo", "getIdComboProducto", "getIdComboPedido",
             "getIdAnuncioProducto",
             "getIdTarjeta",
             "getIdSuscripcionSemanal",

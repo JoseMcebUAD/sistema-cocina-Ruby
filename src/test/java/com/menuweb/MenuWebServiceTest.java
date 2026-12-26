@@ -9,7 +9,6 @@ import com.cocinarubi.dao.DesayunoRepository;
 import com.cocinarubi.dao.ProductoCocinaRepository;
 import com.cocinarubi.domain.entity.ProductoCocina;
 import com.cocinarubi.domain.service.AnuncioService;
-import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.domain.service.OfertaService;
 import com.cocinarubi.domain.service.web.MenuWebService;
 import com.cocinarubi.presentation.dto.response.MenuWebResponseDTO;
@@ -39,7 +38,6 @@ public class MenuWebServiceTest {
     @Mock private ComidaRepository comidaRepository;
     @Mock private BasicoRepository basicoRepository;
     @Mock private DesayunoRepository desayunoRepository;
-    @Mock private ComboService comboService;
     @Mock private ProductoCocinaRepository productoCocinaRepository;
     @Mock private ComplementoRepository complementoRepository;
     @Mock private ArchivoRepository archivoRepository;
@@ -60,8 +58,6 @@ public class MenuWebServiceTest {
                 .thenReturn(List.of(PedidoMocks.basicoConComida()));
         when(desayunoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE))
                 .thenReturn(List.of(PedidoMocks.desayuno()));
-        when(comboService.findDisponibles())
-                .thenReturn(List.of(PedidoMocks.comboResponseDTO()));
         when(productoCocinaRepository.findDisponiblesOrdenadosConCategoria(Estatus.DISPONIBLE))
                 .thenReturn(List.of(PedidoMocks.snack()));
 
@@ -75,9 +71,6 @@ public class MenuWebServiceTest {
 
         assertEquals(1, result.getDesayunos().size());
         assertEquals("Huevos con jamón", result.getDesayunos().get(0).getNombreDesayuno());
-
-        assertEquals(1, result.getCombos().size());
-        assertEquals(10, result.getCombos().get(0).getIdCombo());
 
         assertEquals(1, result.getCategorias().size());
         assertEquals("SNACK", result.getCategorias().get(0).getNombre());
@@ -137,7 +130,6 @@ public class MenuWebServiceTest {
         when(basicoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE))
                 .thenReturn(List.of(PedidoMocks.basicoConComplemento()));
         when(desayunoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE)).thenReturn(List.of());
-        when(comboService.findDisponibles()).thenReturn(List.of());
         when(productoCocinaRepository.findDisponiblesOrdenadosConCategoria(Estatus.DISPONIBLE))
                 .thenReturn(List.of());
 
@@ -156,7 +148,6 @@ public class MenuWebServiceTest {
         when(comidaRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE)).thenReturn(List.of());
         when(basicoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE)).thenReturn(List.of());
         when(desayunoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE)).thenReturn(List.of());
-        when(comboService.findDisponibles()).thenReturn(List.of());
         when(productoCocinaRepository.findDisponiblesOrdenadosConCategoria(Estatus.DISPONIBLE))
                 .thenReturn(List.of());
 
@@ -165,7 +156,6 @@ public class MenuWebServiceTest {
         assertNotNull(result.getComidas(),   "comidas no debe ser null");
         assertNotNull(result.getBasicos(),   "basicos no debe ser null");
         assertNotNull(result.getDesayunos(), "desayunos no debe ser null");
-        assertNotNull(result.getCombos(),    "combos no debe ser null");
         assertNotNull(result.getCategorias(),"categorias no debe ser null");
         assertTrue(result.getComidas().isEmpty());
         assertTrue(result.getCategorias().isEmpty());
@@ -183,6 +173,5 @@ public class MenuWebServiceTest {
         when(comidaRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE)).thenReturn(List.of());
         when(basicoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE)).thenReturn(List.of());
         when(desayunoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE)).thenReturn(List.of());
-        when(comboService.findDisponibles()).thenReturn(List.of());
     }
 }

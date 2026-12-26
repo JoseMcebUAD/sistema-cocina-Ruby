@@ -10,7 +10,6 @@ import com.cocinarubi.DBConstants.TipoDescuento;
 import com.cocinarubi.presentation.dto.response.BasicoPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComidaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.DesayunoPedidoResponseDTO;
-import com.cocinarubi.presentation.dto.response.ComboPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoDomicilioCocinaResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoDomicilioResponseDTO;
 import com.cocinarubi.presentation.dto.response.ProductoCocinaPedidoResponseDTO;
@@ -83,7 +82,6 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         renderDesayunos(escpos, data.getDesayunos());
         renderBasicos(escpos, data.getBasicos());
         renderProductosCocina(escpos, data.getProductosCocina());
-        renderCombos(escpos, data.getCombos());
 
         // Nota libre del operador (comentario del pedido)
         renderComentario(escpos, data.getComentario());
@@ -155,24 +153,6 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
                     precioEfectivo.multiply(java.math.BigDecimal.valueOf(p.getCantidad())));
             for (String linea : formatter.formatearDetalleOrden(descripcion, precio, anchoEfectivo)) {
                 escpos.writeLF(subtitleStyle, linea);
-            }
-            for (String linea : formatter.formatearNota(p.getNota(), anchoEfectivo)) {
-                escpos.writeLF(subtitleStyle, linea);
-            }
-        }
-    }
-
-    // Renderiza cada combo como un bloque tipo comida: encabezado "COMBO <descripcion>",
-    // sublíneas "  - producto" por cada producto incluido, y precio (unitario × cantidad) alineado a la derecha.
-    private void renderCombos(EscPos escpos, List<ComboPedidoResponseDTO> combos) throws IOException {
-        if (combos == null || combos.isEmpty()) return;
-        for (ComboPedidoResponseDTO p : combos) {
-            BigDecimal precioEfectivo = p.isDescuento() ? p.getPrecioDescuento() : p.getPrecioUnitario();
-            String precio = FORMATO_PRECIO.format(
-                    precioEfectivo.multiply(java.math.BigDecimal.valueOf(p.getCantidad())));
-            for (String linea : formatter.formatComboBlock(p, precio, anchoEfectivo)) {
-                if (linea.isEmpty()) escpos.feed(1);
-                else escpos.writeLF(subtitleStyle, linea);
             }
             for (String linea : formatter.formatearNota(p.getNota(), anchoEfectivo)) {
                 escpos.writeLF(subtitleStyle, linea);

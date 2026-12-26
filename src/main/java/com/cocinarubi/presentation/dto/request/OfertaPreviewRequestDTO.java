@@ -28,9 +28,6 @@ public class OfertaPreviewRequestDTO {
     @JsonProperty("productosCocina")
     private List<ProductoCocinaPedidoDTO> productosCocina = new ArrayList<>();
 
-    @JsonProperty("combos")
-    private List<ComboPedidoDTO> combos = new ArrayList<>();
-
     public OfertaPreviewRequestDTO() {}
 
     public TipoPedido getTipoPedido() { return tipoPedido; }
@@ -49,10 +46,5 @@ public class OfertaPreviewRequestDTO {
     public List<ProductoCocinaPedidoDTO> getProductosCocina() { return productosCocina; }
     public void setProductosCocina(List<ProductoCocinaPedidoDTO> productosCocina) {
         this.productosCocina = productosCocina != null ? productosCocina : new ArrayList<>();
-    }
-
-    public List<ComboPedidoDTO> getCombos() { return combos; }
-    public void setCombos(List<ComboPedidoDTO> combos) {
-        this.combos = combos != null ? combos : new ArrayList<>();
     }
 }

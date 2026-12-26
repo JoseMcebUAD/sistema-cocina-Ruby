@@ -6,10 +6,6 @@ import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
 import com.cocinarubi.domain.entity.Basico;
 import com.cocinarubi.domain.entity.BasicoPedido;
-import com.cocinarubi.DBConstants.CategoriaProducto;
-import com.cocinarubi.domain.entity.Combo;
-import com.cocinarubi.domain.entity.ComboPedido;
-import com.cocinarubi.domain.entity.ComboProducto;
 import com.cocinarubi.domain.entity.Cliente;
 import com.cocinarubi.domain.entity.ComidaPedido;
 import com.cocinarubi.domain.entity.DesayunoPedido;
@@ -19,12 +15,10 @@ import com.cocinarubi.domain.entity.PedidoDomicilio;
 import com.cocinarubi.domain.entity.PedidoDomicilioCocina;
 import com.cocinarubi.domain.entity.RegistroCliente;
 import com.cocinarubi.domain.entity.ProductoCocinaPedido;
-import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.presentation.dto.response.BasicoPedidoExtraResponseDTO;
 import com.cocinarubi.presentation.dto.response.OfertaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.BasicoPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.BasicoResponseDTO;
-import com.cocinarubi.presentation.dto.response.ComboPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComidaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComplementoPredeterminadoComidaResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComplementoResponseDTO;
@@ -61,15 +55,13 @@ import java.util.stream.Collectors;
 @Component
 public class PedidoMapper {
 
-    private final ComboService comboService;
     private final ClienteRepository clienteRepository;
     private final OfertaMapper ofertaMapper;
     private final MercadoPagoTransaccionRepository transaccionRepository;
 
-    public PedidoMapper(ComboService comboService, ClienteRepository clienteRepository,
+    public PedidoMapper(ClienteRepository clienteRepository,
                         OfertaMapper ofertaMapper,
                         MercadoPagoTransaccionRepository transaccionRepository) {
-        this.comboService = comboService;
         this.clienteRepository = clienteRepository;
         this.ofertaMapper = ofertaMapper;
         this.transaccionRepository = transaccionRepository;
@@ -138,18 +130,6 @@ public class PedidoMapper {
                 .map(this::toBasicoPedidoDTO).collect(Collectors.toList());
         List<ProductoCocinaPedidoResponseDTO> productos = pedido.getProductosCocina().stream()
                 .map(this::toProductoCocinaPedidoDTO).collect(Collectors.toList());
-        // Pre-computa nombres de productos de todos los combos en batch para evitar N+1 al mapear;
-        // filtra nulls porque id_combo puede ser NULL (SET NULL) si el combo fue eliminado.
-        List<Combo> combosEntidades = pedido.getCombosPedido().stream()
-                .map(ComboPedido::getCombo)
-                .filter(c -> c != null)
-                .collect(Collectors.toList());
-        Map<CategoriaProducto, Map<Integer, String>> nombresCombo = combosEntidades.isEmpty()
-                ? Map.of()
-                : comboService.resolverNombresPara(combosEntidades);
-        List<ComboPedidoResponseDTO> combos = pedido.getCombosPedido().stream()
-                .map(cp -> toComboPedidoDTO(cp, nombresCombo))
-                .collect(Collectors.toList());
         PedidoDomicilioResponseDTO domicilio = pedido.getPedidoDomicilio() != null
                 ? toDomicilioDTO(pedido.getPedidoDomicilio())
                 : null;
@@ -188,7 +168,7 @@ public class PedidoMapper {
                 pedido.isPagado(),
                 pedido.isImpreso(),
                 pedido.getComentario(),
-                comidas, desayunos, basicos, productos, combos, domicilio, domicilioCocina, pedidoCocina
+                comidas, desayunos, basicos, productos, domicilio, domicilioCocina, pedidoCocina
         );
         // Por setter y no por constructor: sumarle un parámetro obligaría a tocar todos los
         // llamadores y los tests, igual que ocurre con tarifasAplicadas.
@@ -221,30 +201,6 @@ public class PedidoMapper {
                     .collect(Collectors.toList());
             dto.setOfertasAplicadas(ofertasAplicadas);
         }
-        return dto;
-    }
-
-    public ComboPedidoResponseDTO toComboPedidoDTO(ComboPedido cp,
-                                                    Map<CategoriaProducto, Map<Integer, String>> nombres) {
-        Combo combo = cp.getCombo();
-        // id_combo puede ser NULL si el combo fue eliminado (SET NULL migration V28)
-        List<String> nombresProductos = new ArrayList<>(combo.getProductos().size());
-        for (ComboProducto linea : combo.getProductos()) {
-            String nombre = nombres.getOrDefault(linea.getTipoProducto(), Map.of())
-                    .getOrDefault(linea.getIdProducto(), "(eliminado)");
-            nombresProductos.add(nombre);
-        }
-        ComboPedidoResponseDTO dto = new ComboPedidoResponseDTO(
-                cp.getIdComboPedido(),
-                combo.getIdCombo(),
-                combo.getDescripcion(),
-                cp.getPrecioUnitario(),
-                cp.getCantidad(),
-                nombresProductos
-        );
-        dto.setDescuento(cp.isDescuento());
-        dto.setPrecioDescuento(cp.getPrecioDescuento());
-        dto.setNota(cp.getNota());
         return dto;
     }
 

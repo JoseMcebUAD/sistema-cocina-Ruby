@@ -3,7 +3,6 @@ package com.oferta;
 import com.cocinarubi.DBConstants.ModoMatchOferta;
 import com.cocinarubi.DBConstants.TipoComida;
 import com.cocinarubi.dao.BasicoRepository;
-import com.cocinarubi.dao.ComboRepository;
 import com.cocinarubi.dao.ComidaRepository;
 import com.cocinarubi.dao.ProductoCocinaRepository;
 import com.cocinarubi.domain.entity.Oferta;
@@ -43,11 +42,10 @@ public class OfertaPreviewServiceTest {
     @Mock private ComidaRepository comidaRepository;
     @Mock private ProductoCocinaRepository productoCocinaRepository;
     @Mock private BasicoRepository basicoRepository;
-    @Mock private ComboRepository comboRepository;
 
     private OfertaPreviewService buildService() {
         return new OfertaPreviewService(ofertaService, ofertaMatcher,
-                comidaRepository, productoCocinaRepository, basicoRepository, comboRepository);
+                comidaRepository, productoCocinaRepository, basicoRepository);
     }
 
     private OfertaPreviewRequestDTO emptyDto() {
@@ -55,7 +53,6 @@ public class OfertaPreviewServiceTest {
         dto.setComidas(List.of());
         dto.setBasicos(List.of());
         dto.setProductosCocina(List.of());
-        dto.setCombos(List.of());
         return dto;
     }
 
@@ -85,7 +82,7 @@ public class OfertaPreviewServiceTest {
         List<OfertaPreviewResponseDTO> result = buildService().preview(emptyDto());
 
         assertTrue(result.isEmpty());
-        verify(ofertaMatcher, never()).detectar(any(), any(), any(), any(), any());
+        verify(ofertaMatcher, never()).detectar(any(), any(), any(), any());
         System.out.println("[OK] preview sin ofertas vigentes → matcher no invocado");
     }
 
@@ -95,12 +92,12 @@ public class OfertaPreviewServiceTest {
         Oferta esperada = ofertaVigente();
         when(ofertaService.findActivasEntidades(any(LocalDate.class)))
                 .thenReturn(List.of(esperada));
-        when(ofertaMatcher.detectar(any(), any(), any(), any(), any()))
+        when(ofertaMatcher.detectar(any(), any(), any(), any()))
                 .thenReturn(List.of());
 
         buildService().preview(emptyDto());
 
-        verify(ofertaMatcher).detectar(any(), any(), any(), any(), eq(List.of(esperada)));
+        verify(ofertaMatcher).detectar(any(), any(), any(), eq(List.of(esperada)));
         System.out.println("[OK] preview con oferta vigente → matcher invocado");
     }
 

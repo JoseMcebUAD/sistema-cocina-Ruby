@@ -75,13 +75,13 @@ public class DBConstants {
      * Discriminador polimórfico para {@code anuncio_producto.tipo_producto}.
      * Indica a qué tabla maestra pertenece el {@code id_producto} referenciado.
      */
-    public enum TipoProductoAnuncio { COMIDA, DESAYUNO, COMPLEMENTO, PRODUCTO_COCINA, BASICO, COMBO }
+    public enum TipoProductoAnuncio { COMIDA, DESAYUNO, COMPLEMENTO, PRODUCTO_COCINA, BASICO }
 
     /**
      * Tipo de entidad de catálogo que puede participar en una {@code Oferta}.
      * Desayuno queda excluido intencionalmente en v1.
      */
-    public enum TipoEntidadOferta { COMIDA, PRODUCTO_COCINA, BASICO, COMBO }
+    public enum TipoEntidadOferta { COMIDA, PRODUCTO_COCINA, BASICO }
 
     /**
      * Discriminador de {@link com.cocinarubi.domain.entity.Oferta}.
@@ -107,8 +107,6 @@ public class DBConstants {
      *   <li>{@code PRODUCTO_GENERAL} → null (cualquier ProductoCocina).</li>
      *   <li>{@code BASICO_ESPECIFICO} → idBasico.</li>
      *   <li>{@code BASICO_GENERAL} → null (cualquier Basico).</li>
-     *   <li>{@code COMBO_ESPECIFICO} → idCombo.</li>
-     *   <li>{@code COMBO_GENERAL} → null (cualquier Combo).</li>
      * </ul>
      */
     public enum ModoMatchOferta {
@@ -119,9 +117,7 @@ public class DBConstants {
         PRODUCTO_POR_SUBCATEGORIA,
         PRODUCTO_GENERAL,
         BASICO_ESPECIFICO,
-        BASICO_GENERAL,
-        COMBO_ESPECIFICO,
-        COMBO_GENERAL
+        BASICO_GENERAL
     }
 
     /** Indica si una suscripción semanal fue creada por el operador (COCINA) o comprada por el cliente vía web (WEB). */

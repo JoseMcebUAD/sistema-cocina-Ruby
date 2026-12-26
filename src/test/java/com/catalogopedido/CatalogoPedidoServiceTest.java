@@ -11,17 +11,14 @@ import com.cocinarubi.dao.RegistroClienteRepository;
 import com.cocinarubi.domain.entity.Comida;
 import com.cocinarubi.domain.entity.ComidaPedido;
 import com.cocinarubi.domain.entity.Complemento;
-import com.cocinarubi.domain.entity.Combo;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.service.CatalogoPedidoService;
-import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.domain.service.ComidaService;
 import com.cocinarubi.domain.service.ComplementoService;
 import com.cocinarubi.domain.service.DesayunoService;
 import com.cocinarubi.domain.service.ProductoCocinaService;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.exception.BusinessException;
-import com.cocinarubi.presentation.dto.request.ComboPedidoDTO;
 import com.cocinarubi.presentation.dto.request.ComidaPedidoDTO;
 import com.cocinarubi.presentation.dto.request.ComplementoPedidoDTO;
 import com.cocinarubi.presentation.dto.request.ComplementoSwapPedidoDTO;
@@ -48,7 +45,6 @@ public class CatalogoPedidoServiceTest {
     @Mock private ProductoCocinaService productoCocinaService;
     @Mock private RutaService rutaService;
     @Mock private RegistroClienteRepository registroClienteRepository;
-    @Mock private ComboService comboService;
     @Mock private CodigoClienteRepository codigoClienteRepository;
 
     @InjectMocks
@@ -294,80 +290,6 @@ public class CatalogoPedidoServiceTest {
         assertEquals(0, BigDecimal.valueOf(5).compareTo(comps.get(0).getPrecioUnitario()), "cobrarSiempre cobrado");
         assertEquals(0, BigDecimal.ZERO.compareTo(comps.get(1).getPrecioUnitario()), "no-cobrar gratis aunque cobrarSiempre vino primero");
         System.out.println("[OK] cobrarSiempre primero no consume slot: cobrarSiempre=5, no-cobrar=0");
-    }
-
-    // ── Tests agregarPaquetes ─────────────────────────────────────────────────
-
-    @Test
-    @DisplayName("agregarCombos - agrega línea al pedido cuando el combo existe y está DISPONIBLE")
-    public void agregarCombos_comboDisponible_agregaLineaAlPedido() {
-        Combo combo = Combo.builder()
-                .idCombo(7)
-                .descripcion("Promo Familiar")
-                .precio(new BigDecimal("150.00"))
-                .estatus(Estatus.DISPONIBLE)
-                .build();
-        when(comboService.findEntityById(7)).thenReturn(combo);
-
-        ComboPedidoDTO dto = new ComboPedidoDTO(7, new BigDecimal("140.00"), 2);
-        Pedido pedido = Pedido.builder().build();
-        catalogoPedidoService.agregarCombos(pedido, List.of(dto), PedidoCreadoDesde.COCINA);
-
-        assertEquals(1, pedido.getCombosPedido().size());
-        assertEquals(7, pedido.getCombosPedido().get(0).getCombo().getIdCombo());
-        assertEquals(0, new BigDecimal("140.00").compareTo(pedido.getCombosPedido().get(0).getPrecioUnitario()));
-        assertEquals(2, pedido.getCombosPedido().get(0).getCantidad());
-        // El helper addComboPedido debe haber seteado la relación bidireccional
-        assertSame(pedido, pedido.getCombosPedido().get(0).getPedido());
-        System.out.println("[OK] agregarCombos agregó 1 línea con id=7, cantidad=2, precio=140.00");
-    }
-
-    @Test
-    @DisplayName("agregarCombos - lanza BusinessException cuando el combo NO_DISPONIBLE")
-    public void agregarCombos_comboNoDisponible_lanzaError() {
-        Combo combo = Combo.builder()
-                .idCombo(8)
-                .descripcion("Promo Cerrada")
-                .precio(new BigDecimal("90.00"))
-                .estatus(Estatus.NO_DISPONIBLE)
-                .build();
-        when(comboService.findEntityById(8)).thenReturn(combo);
-
-        ComboPedidoDTO dto = new ComboPedidoDTO(8, new BigDecimal("90.00"), 1);
-        Pedido pedido = Pedido.builder().build();
-        BusinessException ex = assertThrows(BusinessException.class,
-                () -> catalogoPedidoService.agregarCombos(pedido, List.of(dto), PedidoCreadoDesde.COCINA));
-        assertTrue(ex.getMessage().contains("no está disponible"));
-        assertTrue(pedido.getCombosPedido().isEmpty());
-        System.out.println("[OK] agregarCombos lanzó error por combo NO_DISPONIBLE");
-    }
-
-    @Test
-    @DisplayName("agregarCombos - lanza BusinessException cuando el combo AGOTADO")
-    public void agregarCombos_comboAgotado_lanzaError() {
-        Combo combo = Combo.builder()
-                .idCombo(9)
-                .descripcion("Promo Fin de Semana")
-                .precio(new BigDecimal("80.00"))
-                .estatus(Estatus.AGOTADO)
-                .build();
-        when(comboService.findEntityById(9)).thenReturn(combo);
-
-        ComboPedidoDTO dto = new ComboPedidoDTO(9, new BigDecimal("80.00"), 1);
-        Pedido pedido = Pedido.builder().build();
-        assertThrows(BusinessException.class,
-                () -> catalogoPedidoService.agregarCombos(pedido, List.of(dto), PedidoCreadoDesde.COCINA));
-        System.out.println("[OK] agregarCombos lanzó error por combo AGOTADO");
-    }
-
-    @Test
-    @DisplayName("agregarCombos - lista vacía no toca el pedido")
-    public void agregarCombos_listaVacia_noHaceNada() {
-        Pedido pedido = Pedido.builder().build();
-        catalogoPedidoService.agregarCombos(pedido, List.of(), PedidoCreadoDesde.COCINA);
-        assertTrue(pedido.getCombosPedido().isEmpty());
-        verifyNoInteractions(comboService);
-        System.out.println("[OK] agregarCombos con lista vacía no interactúa con ComboService");
     }
 
     // ── Helpers de fixture para descuento de volumen ──────────────────────────

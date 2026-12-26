@@ -21,8 +21,6 @@ import lombok.*;
  *   <li>{@code PRODUCTO_GENERAL} → cualquier ProductoCocina; idReferencia=null.</li>
  *   <li>{@code BASICO_ESPECIFICO} → idBasico exacto.</li>
  *   <li>{@code BASICO_GENERAL} → cualquier Basico; idReferencia=null.</li>
- *   <li>{@code COMBO_ESPECIFICO} → idCombo exacto.</li>
- *   <li>{@code COMBO_GENERAL} → cualquier Combo; idReferencia=null.</li>
  * </ul>
  * </p>
  *

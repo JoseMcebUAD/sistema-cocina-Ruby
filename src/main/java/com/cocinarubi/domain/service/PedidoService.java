@@ -145,7 +145,6 @@ public class PedidoService {
         existente.getDesayunosPedido().clear();
         existente.getBasicosPedido().clear();
         existente.getProductosCocina().clear();
-        existente.getCombosPedido().clear();
         existente.getOfertasPedido().clear();
 
         poblarLineas(existente, dto);
@@ -284,7 +283,6 @@ public class PedidoService {
         catalogoPedido.agregarDesayunos(pedido, dto.getDesayunos(), canal);
         catalogoPedido.agregarBasicos(pedido, dto.getBasicos(), canal);
         catalogoPedido.agregarProductosCocina(pedido, dto.getProductosCocina(), canal);
-        catalogoPedido.agregarCombos(pedido, dto.getCombos(), canal);
         catalogoPedido.handleTipoPedido(pedido, dto);
     }
 

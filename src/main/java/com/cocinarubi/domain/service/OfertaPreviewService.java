@@ -1,7 +1,6 @@
 package com.cocinarubi.domain.service;
 
 import com.cocinarubi.dao.BasicoRepository;
-import com.cocinarubi.dao.ComboRepository;
 import com.cocinarubi.dao.ComidaRepository;
 import com.cocinarubi.dao.ProductoCocinaRepository;
 import com.cocinarubi.domain.entity.*;
@@ -41,20 +40,17 @@ public class OfertaPreviewService {
     private final ComidaRepository comidaRepository;
     private final ProductoCocinaRepository productoCocinaRepository;
     private final BasicoRepository basicoRepository;
-    private final ComboRepository comboRepository;
 
     public OfertaPreviewService(OfertaService ofertaService,
                                  OfertaMatcherService ofertaMatcher,
                                  ComidaRepository comidaRepository,
                                  ProductoCocinaRepository productoCocinaRepository,
-                                 BasicoRepository basicoRepository,
-                                 ComboRepository comboRepository) {
+                                 BasicoRepository basicoRepository) {
         this.ofertaService = ofertaService;
         this.ofertaMatcher = ofertaMatcher;
         this.comidaRepository = comidaRepository;
         this.productoCocinaRepository = productoCocinaRepository;
         this.basicoRepository = basicoRepository;
-        this.comboRepository = comboRepository;
     }
 
     /**
@@ -76,10 +72,9 @@ public class OfertaPreviewService {
         List<ComidaPedido>        comidas   = buildComidasPreview(dto.getComidas());
         List<ProductoCocinaPedido> productos = buildProductosPreview(dto.getProductosCocina());
         List<BasicoPedido>         basicos   = buildBasicosPreview(dto.getBasicos());
-        List<ComboPedido>          combos    = buildCombosPreview(dto.getCombos());
 
         List<OfertaAplicacion> aplicaciones = ofertaMatcher.detectar(
-                comidas, productos, basicos, combos, activas);
+                comidas, productos, basicos, activas);
 
         return aplicaciones.stream()
                 .map(this::toPreviewResponse)
@@ -159,31 +154,6 @@ public class OfertaPreviewService {
                     .basico(entidad)
                     .precioUnitario(d.getPrecioUnitario() != null
                             ? d.getPrecioUnitario() : BigDecimal.ZERO)
-                    .build());
-        }
-        return resultado;
-    }
-
-    private List<ComboPedido> buildCombosPreview(List<ComboPedidoDTO> dtos) {
-        List<Integer> ids = dtos.stream()
-                .map(ComboPedidoDTO::getIdCombo)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-        if (ids.isEmpty()) return List.of();
-
-        Map<Integer, Combo> comboMap = comboRepository.findAllById(ids).stream()
-                .collect(Collectors.toMap(Combo::getIdCombo, c -> c));
-
-        List<ComboPedido> resultado = new ArrayList<>();
-        for (ComboPedidoDTO d : dtos) {
-            Combo entidad = comboMap.get(d.getIdCombo());
-            if (entidad == null) continue;
-            resultado.add(ComboPedido.builder()
-                    .combo(entidad)
-                    .precioUnitario(d.getPrecioUnitario() != null
-                            ? d.getPrecioUnitario() : BigDecimal.ZERO)
-                    .cantidad(d.getCantidad() != null ? d.getCantidad() : 1)
                     .build());
         }
         return resultado;

@@ -9,7 +9,6 @@ import com.cocinarubi.presentation.dto.response.BasicoPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComidaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComplementoPredeterminadoComidaResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComplementoResponseDTO;
-import com.cocinarubi.presentation.dto.response.ComboPedidoResponseDTO;
 
 public class FormatearReciboPedidoService extends FormatearReciboService {
 
@@ -106,31 +105,6 @@ public class FormatearReciboPedidoService extends FormatearReciboService {
                 } else {
                     lineas.addAll(dividirTexto(descripcion, anchoEfectivo));
                 }
-            }
-        }
-
-        return lineas;
-    }
-
-    /**
-     * Formato del bloque Combo para el ticket:
-     * <pre>
-     * COMBO descripcionCombo   $precio
-     *   - producto1
-     *   - producto2
-     * </pre>
-     */
-    public List<String> formatComboBlock(ComboPedidoResponseDTO combo, String precio, int anchoEfectivo) {
-        List<String> lineas = new ArrayList<>();
-        String encabezado = "COMBO " + (combo.getDescripcion() != null ? combo.getDescripcion() : "");
-        List<String> nombres = combo.getNombresProductos();
-        boolean hayProductos = nombres != null && !nombres.isEmpty();
-
-        lineas.addAll(formatearItemConPrecio(encabezado, precio, anchoEfectivo));
-
-        if (hayProductos) {
-            for (String nombre : nombres) {
-                lineas.addAll(dividirTexto("  - " + nombre, anchoEfectivo));
             }
         }
 

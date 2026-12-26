@@ -60,7 +60,6 @@ public class AuditoriaParser {
             case "horario_atencion"   -> describirHorarioAtencion(accion, despues, antes, id, fecha);
             case "categoria"          -> describirCategoria(accion, despues, antes, id, fecha);
             case "subcategoria"       -> describirSubcategoria(accion, despues, antes, id, fecha);
-            case "combo"              -> describirCombo(accion, despues, antes, id, fecha);
             case "anuncio_producto"   -> describirAnuncioProducto(accion, id);
             case "tarjeta_transferencia"  -> describirTarjetaTransferencia(accion, despues, antes, id);
             case "suscripcion_semanal"    -> describirSuscripcionSemanal(accion, despues, antes, id);
@@ -97,22 +96,6 @@ public class AuditoriaParser {
                 yield "Se cambió el modo alta demanda a " + estado;
             }
             default -> "Cambio en modo alta demanda";
-        };
-    }
-
-    private String describirCombo(TipoOperacion accion, JsonNode despues, JsonNode antes, Integer id, LocalDateTime fecha) {
-        return switch (accion) {
-            case POST -> {
-                String desc = textOrElse(despues, "descripcion", "sin descripción");
-                yield "Se creó el combo '" + desc + "'";
-            }
-            case PUT -> {
-                String descDespues = textOrElse(despues, "descripcion", null);
-                String descAntes = textOrElse(antes, "descripcion", null);
-                String desc = descDespues != null ? descDespues : (descAntes != null ? descAntes : "#" + id);
-                yield "Se actualizó el combo '" + desc + "'";
-            }
-            case DELETE -> "Se eliminó el combo #" + id;
         };
     }
 

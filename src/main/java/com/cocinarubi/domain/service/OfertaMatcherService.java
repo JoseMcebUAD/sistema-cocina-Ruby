@@ -2,7 +2,6 @@ package com.cocinarubi.domain.service;
 
 import com.cocinarubi.DBConstants.TipoEntidadOferta;
 import com.cocinarubi.domain.entity.BasicoPedido;
-import com.cocinarubi.domain.entity.ComboPedido;
 import com.cocinarubi.domain.entity.ComidaPedido;
 import com.cocinarubi.domain.entity.Oferta;
 import com.cocinarubi.domain.entity.OfertaLinea;
@@ -46,7 +45,6 @@ public class OfertaMatcherService {
      * @param comidas    líneas de comida del pedido en construcción (sin IDs aún)
      * @param productos  líneas de ProductoCocina del pedido
      * @param basicos    líneas de Basico del pedido
-     * @param combos     líneas de Combo del pedido
      * @param ofertasActivas ofertas activas ordenadas por prioridad DESC (ya cargadas con lineas)
      * @return lista de aplicaciones exitosas; vacía si ninguna oferta aplica
      */
@@ -55,10 +53,9 @@ public class OfertaMatcherService {
             List<ComidaPedido> comidas,
             List<ProductoCocinaPedido> productos,
             List<BasicoPedido> basicos,
-            List<ComboPedido> combos,
             List<Oferta> ofertasActivas) {
 
-        List<LineaConsumo> pool = buildPool(comidas, productos, basicos, combos);
+        List<LineaConsumo> pool = buildPool(comidas, productos, basicos);
         List<OfertaAplicacion> aplicaciones = new ArrayList<>();
 
         for (Oferta oferta : ofertasActivas) {
@@ -88,10 +85,9 @@ public class OfertaMatcherService {
             List<Oferta> ofertasById,
             List<ComidaPedido> comidas,
             List<ProductoCocinaPedido> productos,
-            List<BasicoPedido> basicos,
-            List<ComboPedido> combos) {
+            List<BasicoPedido> basicos) {
 
-        List<LineaConsumo> pool = buildPool(comidas, productos, basicos, combos);
+        List<LineaConsumo> pool = buildPool(comidas, productos, basicos);
         List<OfertaAplicacion> aplicaciones = new ArrayList<>();
 
         for (int i = 0; i < ofertasDtos.size(); i++) {
@@ -248,12 +244,6 @@ public class OfertaMatcherService {
                     && regla.getIdReferencia().equals(candidato.getIdProductoCatalogo());
 
             case BASICO_GENERAL -> candidato.getTipoEntidad() == TipoEntidadOferta.BASICO;
-
-            case COMBO_ESPECIFICO -> candidato.getTipoEntidad() == TipoEntidadOferta.COMBO
-                    && regla.getIdReferencia() != null
-                    && regla.getIdReferencia().equals(candidato.getIdProductoCatalogo());
-
-            case COMBO_GENERAL -> candidato.getTipoEntidad() == TipoEntidadOferta.COMBO;
         };
     }
 
@@ -265,8 +255,7 @@ public class OfertaMatcherService {
      */
     private List<LineaConsumo> buildPool(List<ComidaPedido> comidas,
                                           List<ProductoCocinaPedido> productos,
-                                          List<BasicoPedido> basicos,
-                                          List<ComboPedido> combos) {
+                                          List<BasicoPedido> basicos) {
         List<LineaConsumo> pool = new ArrayList<>();
 
         for (ComidaPedido cp : comidas) {
@@ -308,19 +297,6 @@ public class OfertaMatcherService {
                     bp.getBasico().getDescripcion() != null ? bp.getBasico().getDescripcion() : "Básico #" + bp.getBasico().getIdBasico(),
                     bp.getPrecioUnitario() != null ? bp.getPrecioUnitario() : BigDecimal.ZERO,
                     1));
-        }
-
-        for (ComboPedido cp : combos) {
-            if (cp.getCombo() == null) continue;
-            // Combos con descuento individual no participan en ofertas (double-discount)
-            if (cp.getCombo().isDescuentoActivo()) continue;
-            pool.add(new LineaConsumo(
-                    cp,
-                    TipoEntidadOferta.COMBO,
-                    cp.getCombo().getIdCombo(),
-                    cp.getCombo().getDescripcion() != null ? cp.getCombo().getDescripcion() : "Combo #" + cp.getCombo().getIdCombo(),
-                    cp.getPrecioUnitario() != null ? cp.getPrecioUnitario() : BigDecimal.ZERO,
-                    cp.getCantidad() != null ? cp.getCantidad() : 1));
         }
 
         return pool;
