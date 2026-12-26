@@ -49,3 +49,11 @@ WHERE cp.tipo_producto IN ('COMIDA', 'PRODUCTO_COCINA');
 -- 5) Limpieza de columna temporal de mapeo.
 ALTER TABLE oferta
     DROP COLUMN id_combo_origen;
+
+-- 6) Limpiar datos legacy de anuncio_producto con tipo_producto='COMBO'.
+--    El enum TipoProductoAnuncio ya no incluye COMBO; dejarlas rompería la
+--    hidratación JPA con IllegalArgumentException. Las filas apuntaban al
+--    id_combo original, que no tiene equivalente directo en la tabla oferta
+--    migrada (oferta.id_oferta es auto-generado), así que se eliminan en
+--    lugar de remapear.
+DELETE FROM anuncio_producto WHERE tipo_producto = 'COMBO';
