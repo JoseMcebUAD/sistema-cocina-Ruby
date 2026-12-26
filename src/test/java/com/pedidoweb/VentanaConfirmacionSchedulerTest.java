@@ -138,4 +138,19 @@ class VentanaConfirmacionSchedulerTest {
                 "El scheduler debe restar exactamente VENTANA_CONFIRMACION_MINUTOS del NOW (delta="
                         + deltaSegundos + "s)");
     }
+
+    @Test
+    void confirmarPedidosVencidos_pedidoYaConfirmado_noEsReprocesado_HU37() {
+        // CA4 — idempotencia de HU37: findVentanaExpirada excluye pedidos con
+        // confirmadoCocinaEn IS NOT NULL gracias al filtro JPQL. Este test verifica
+        // que el scheduler no delega si la query devuelve vacío (como lo haría para
+        // un pedido ya confirmado). La cobertura del filtro JPQL en sí requeriría
+        // un test de integración contra MySQL.
+        when(pedidoRepository.findVentanaExpirada(eq(PedidoCreadoDesde.WEB), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+
+        scheduler().confirmarPedidosVencidos();
+
+        verify(pedidoWebService, never()).confirmarACocina(any());
+    }
 }

@@ -29,6 +29,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -335,6 +336,39 @@ class MercadoPagoServiceTest {
         // Solo PedidoWebActualizadoEvent debe publicarse; PedidoAutoImpresionJefaEvent
         // queda diferido al VentanaConfirmacionScheduler (HU37).
         verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+    }
+
+    @Test
+    void pagoApproved_pedidoYaConfirmadoACocina_noReemiteAutoImpresion_HU37() throws Exception {
+        // HU37 — después de que el scheduler llama confirmarACocina (confirmadoCocinaEn set),
+        // un webhook posterior de MP no reemite PedidoAutoImpresionJefaEvent.
+        // El early-return de isPagado() lo garantiza sin necesidad de chequear confirmadoCocinaEn.
+        String paymentId = "160";
+        String secret = "s";
+        String reqId = "rPostConf";
+        String sig = firmar(paymentId, reqId, "900", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(160L, "approved", "approved",
+                "PEDIDO_210", new BigDecimal("100.00"), new BigDecimal("96.50"));
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        when(transaccionRepository.findByPaymentId("160")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any())).thenReturn(true);
+
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(210);
+        pedido.setPagado(true);
+        // simula que el scheduler ya selló el pedido a cocina antes de este webhook
+        pedido.setConfirmadoCocinaEn(LocalDateTime.of(2026, 12, 25, 10, 5));
+        when(pedidoRepository.findById(210)).thenReturn(Optional.of(pedido));
+
+        service.procesarNotificacion(paymentId, "ts=900,v1=" + sig, reqId);
+
+        // isPagado() activa el early-return → sin save, sin eventos
+        verify(pedidoRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+        verify(eventPublisher, never()).publishEvent(any(PedidoWebActualizadoEvent.class));
     }
 
     @Test

@@ -58,6 +58,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -553,5 +554,47 @@ public class PedidoWebServiceTest {
         pedidoWebService.confirmarACocina(List.of(pedidoTransferencia));
 
         verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+    }
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con lote [MP, EFECTIVO, TRANSFERENCIA] emite exactamente 2 eventos de auto-impresión")
+    public void confirmarACocina_loteMixto_emiteSoloMPyEfectivo() {
+        Pedido pedidoMP = Pedido.builder().idPedido(303)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO).pagado(true).build();
+        Pedido pedidoEfectivo = Pedido.builder().idPedido(304)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO).pagado(true).build();
+        Pedido pedidoTransferencia = Pedido.builder().idPedido(305)
+                .metodoPagoPrincipal(MetodoPago.TRANSFERENCIA).pagado(false).build();
+
+        pedidoWebService.confirmarACocina(List.of(pedidoMP, pedidoEfectivo, pedidoTransferencia));
+
+        verify(eventPublisher).publishEvent(argThat(
+                e -> e instanceof PedidoAutoImpresionJefaEvent
+                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == 303));
+        verify(eventPublisher).publishEvent(argThat(
+                e -> e instanceof PedidoAutoImpresionJefaEvent
+                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == 304));
+        // exactamente 2 — TRANSFERENCIA (305) no cuenta
+        verify(eventPublisher, times(2)).publishEvent(
+                argThat(e -> e instanceof PedidoAutoImpresionJefaEvent));
+    }
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con metodoPago null no emite PedidoAutoImpresionJefaEvent")
+    public void confirmarACocina_pedidoConMetodoPagoNull_noEmiteEvento() {
+        Pedido pedidoNullPago = Pedido.builder().idPedido(306).build();
+
+        pedidoWebService.confirmarACocina(List.of(pedidoNullPago));
+
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+    }
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con lista vacía no invoca saveAll ni publica eventos")
+    public void confirmarACocina_listaVacia_noInteractuaConRepo() {
+        pedidoWebService.confirmarACocina(List.of());
+
+        verify(pedidoRepository, never()).saveAll(any());
+        verify(eventPublisher, never()).publishEvent(any());
     }
 }
