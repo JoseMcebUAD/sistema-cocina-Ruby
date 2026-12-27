@@ -177,7 +177,6 @@ public class MenuWebServiceTest {
                 .thenReturn(List.of(PedidoMocks.comida()));
         when(basicoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE)).thenReturn(List.of());
         when(desayunoRepository.findDisponiblesOrdenados(Estatus.DISPONIBLE)).thenReturn(List.of());
-        when(comboService.findDisponibles()).thenReturn(List.of());
         when(productoCocinaRepository.findDisponiblesOrdenadosConCategoria(Estatus.DISPONIBLE))
                 .thenReturn(List.of());
 

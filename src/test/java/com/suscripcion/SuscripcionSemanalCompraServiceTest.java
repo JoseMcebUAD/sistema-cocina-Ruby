@@ -420,7 +420,7 @@ public class SuscripcionSemanalCompraServiceTest {
         // El cobro se acuerda por WhatsApp y la cocina la enciende desde el panel.
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
-                Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa")));
+                Map.of(CategoriaProducto.COMIDA, Map.of(1, "Milanesa")));
         stubSaveConId();
 
         SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
