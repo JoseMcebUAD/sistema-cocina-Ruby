@@ -49,7 +49,7 @@ import java.util.concurrent.Executors;
  *
  * <p>Contratos validados:
  * <ul>
- *   <li><b>RF-025</b> – el pedido debe contener al menos una línea de producto.</li>
+ *   <li><b>RF-025</b> – el pedido debe contener al menos una línea de producto o una oferta.</li>
  *   <li>Coherencia entre {@code pedidoCreadoDesde}, {@code tipoPedido} y los campos de entrega:
  *       COCINA+DOMICILIO exige {@code idRegistroCliente}; COCINA+PICK_UP/MOSTRADOR exige {@code nombreCliente};
  *       WEB+DOMICILIO exige el objeto {@code domicilio}.</li>
@@ -128,15 +128,16 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
         }
     }
 
-    /** RF-025: el pedido debe tener al menos una línea de algún tipo. */
+    /** RF-025: el pedido debe tener al menos una línea de algún tipo. Una oferta también cuenta como línea válida. */
     private void validarAlMenosUnProducto(PedidoRequestDTO dto) {
         boolean tieneProductos = !dto.getComidas().isEmpty()
                 || !dto.getDesayunos().isEmpty()
                 || !dto.getBasicos().isEmpty()
-                || !dto.getProductosCocina().isEmpty();
+                || !dto.getProductosCocina().isEmpty()
+                || !dto.getOfertas().isEmpty();
         if (!tieneProductos) {
             throw new BusinessException(
-                    "El pedido debe incluir al menos un producto",
+                    "El pedido debe incluir al menos un producto u oferta",
                     HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
         }
     }
