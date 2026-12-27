@@ -146,6 +146,7 @@ public class ClienteWebService implements IClienteWebService {
                         // OrdenRuta: ventana horaria de reparto del grupo
                         .horaLlegadaDesde(r.getOrdenRuta() != null ? r.getOrdenRuta().getHoraLlegadaDesde() : null)
                         .horaLlegadaHasta(r.getOrdenRuta() != null ? r.getOrdenRuta().getHoraLlegadaHasta() : null)
+                        .tiempoEstimadoMin(r.getOrdenRuta() != null ? r.getOrdenRuta().getTiempoEstimadoMin() : null)
                         .build())
                 .toList();
     }
@@ -164,6 +165,7 @@ public class ClienteWebService implements IClienteWebService {
                         // OrdenRuta: ventana horaria de reparto del grupo
                         .horaLlegadaDesde(r.getOrdenRuta() != null ? r.getOrdenRuta().getHoraLlegadaDesde() : null)
                         .horaLlegadaHasta(r.getOrdenRuta() != null ? r.getOrdenRuta().getHoraLlegadaHasta() : null)
+                        .tiempoEstimadoMin(r.getOrdenRuta() != null ? r.getOrdenRuta().getTiempoEstimadoMin() : null)
                         .build())
                 .toList();
     }

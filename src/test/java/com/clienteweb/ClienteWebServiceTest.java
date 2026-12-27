@@ -4,11 +4,14 @@ import com.cocinarubi.dao.ClienteCuentaWebRepository;
 import com.cocinarubi.dao.ClienteRepository;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.dao.RutaRepository;
+import com.cocinarubi.domain.entity.OrdenRuta;
 import com.cocinarubi.domain.entity.Pedido;
+import com.cocinarubi.domain.entity.Ruta;
 import com.cocinarubi.domain.mapper.PedidoMapper;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.domain.service.web.ClienteWebService;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
+import com.cocinarubi.presentation.dto.web.RutaWebResponseDTO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +29,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -163,5 +167,46 @@ public class ClienteWebServiceTest {
         // El Pageable del lookup debe pedir exactamente 1 fila en la página 0
         verify(pedidoRepository).findIdUsuarioWebByUuidCliente(
                 eq(UUID_CLIENTE), eq(PageRequest.of(0, 1)));
+    }
+
+    // ── rutas: tiempo estimado de reparto (CARD-94) ──────────────────────────
+
+    @Test
+    @DisplayName("rutas - expone tiempoEstimadoMin desde la OrdenRuta de la zona")
+    void rutas_exponeTiempoEstimadoMin() {
+        // Regresion: el dato ya vivia en orden_ruta y el front ya lo tenia tipado,
+        // pero el DTO no lo copiaba, asi que el carrito caia en un estimado local
+        // calculado por hora del dia, igual para todas las zonas.
+        Ruta ruta = Ruta.builder()
+                .idRuta(1)
+                .uuidRuta("uuid-ruta-1")
+                .nombre("Centro")
+                .isActive(true)
+                .ordenRuta(OrdenRuta.builder().idOrdenRuta(7).tiempoEstimadoMin(35).build())
+                .build();
+        when(rutaRepository.findAll()).thenReturn(List.of(ruta));
+
+        List<RutaWebResponseDTO> resultado = service.rutas();
+
+        assertEquals(1, resultado.size());
+        assertEquals(35, resultado.get(0).getTiempoEstimadoMin(),
+                "el tiempo de la OrdenRuta debe llegar al cliente");
+    }
+
+    @Test
+    @DisplayName("rutas - zona sin grupo de reparto deja tiempoEstimadoMin en null, no rompe")
+    void rutas_sinOrdenRuta_tiempoEstimadoNull() {
+        // Una zona activa puede no tener grupo asignado todavia: el null-check tiene
+        // que cubrirla igual que ya cubre las dos horas de la ventana.
+        Ruta ruta = Ruta.builder()
+                .idRuta(2).uuidRuta("uuid-ruta-2").nombre("Sin grupo").isActive(true)
+                .ordenRuta(null)
+                .build();
+        when(rutaRepository.findAll()).thenReturn(List.of(ruta));
+
+        List<RutaWebResponseDTO> resultado = service.rutas();
+
+        assertNull(resultado.get(0).getTiempoEstimadoMin());
+        assertNull(resultado.get(0).getIdOrdenRuta());
     }
 }

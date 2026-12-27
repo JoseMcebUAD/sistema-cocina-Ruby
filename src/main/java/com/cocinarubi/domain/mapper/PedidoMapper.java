@@ -376,6 +376,14 @@ public class PedidoMapper {
                 pd.getCodigo()
         );
         dto.setTarifa(pd.getTarifa());
+        // El tiempo vive un nivel mas abajo, en el grupo de reparto de la ruta. Los dos null-check
+        // son distintos: la ruta puede haberse borrado del catalogo, y una ruta viva puede no tener
+        // grupo asignado todavia. Encadenarlo cuesta una consulta mas por ruta distinta, no por
+        // pedido: OrdenRuta son pocas filas y la sesion las reusa dentro de la misma transaccion.
+        dto.setTiempoEstimadoMin(
+                pd.getRuta() != null && pd.getRuta().getOrdenRuta() != null
+                        ? pd.getRuta().getOrdenRuta().getTiempoEstimadoMin()
+                        : null);
         return dto;
     }
 

@@ -26,6 +26,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
+import com.cocinarubi.domain.entity.OrdenRuta;
+import com.cocinarubi.domain.entity.PedidoDomicilio;
+import com.cocinarubi.domain.entity.Ruta;
+import com.cocinarubi.presentation.dto.response.PedidoDomicilioResponseDTO;
 
 /**
  * Tests unitarios para {@link PedidoMapper} — enfocados en los campos MP
@@ -151,5 +155,56 @@ public class PedidoMapperTest {
         PedidoResponseDTO dto = pedidoMapper.toResponseDTO(pedido);
 
         assertNull(dto.getFechaInicioVentana());
+    }
+
+    // ── toDomicilioDTO: tiempo estimado de reparto (CARD-94) ─────────────────
+
+    /** Arma un PedidoDomicilio con la ruta y el grupo de reparto indicados. */
+    private PedidoDomicilio domicilioCon(Ruta ruta) {
+        return PedidoDomicilio.builder()
+                .idPedido(ID_PEDIDO)
+                .ruta(ruta)
+                .direccion("Calle 1")
+                .codigo("ABC")
+                .tarifa(java.math.BigDecimal.TEN)
+                .build();
+    }
+
+    @Test
+    @DisplayName("toDomicilioDTO - copia el tiempo estimado del grupo de reparto de la ruta")
+    public void toDomicilioDTO_exponeTiempoEstimadoMin() {
+        // El pedido tiene que llevar el tiempo que se le prometio al cliente, no solo
+        // /web/rutas: si manana le cambian el horario a la zona, la confirmacion y el
+        // historial deben seguir mostrando lo que se dijo al comprar.
+        Ruta ruta = Ruta.builder()
+                .idRuta(3).nombre("Norte")
+                .ordenRuta(OrdenRuta.builder().idOrdenRuta(2).tiempoEstimadoMin(40).build())
+                .build();
+
+        PedidoDomicilioResponseDTO dto = pedidoMapper.toDomicilioDTO(domicilioCon(ruta));
+
+        assertEquals(40, dto.getTiempoEstimadoMin());
+    }
+
+    @Test
+    @DisplayName("toDomicilioDTO - ruta sin grupo de reparto deja el tiempo en null")
+    public void toDomicilioDTO_rutaSinOrdenRuta_tiempoNull() {
+        Ruta ruta = Ruta.builder().idRuta(4).nombre("Sur").ordenRuta(null).build();
+
+        PedidoDomicilioResponseDTO dto = pedidoMapper.toDomicilioDTO(domicilioCon(ruta));
+
+        assertNull(dto.getTiempoEstimadoMin());
+        assertEquals(4, dto.getIdRuta());
+    }
+
+    @Test
+    @DisplayName("toDomicilioDTO - ruta borrada del catalogo no rompe el mapeo")
+    public void toDomicilioDTO_sinRuta_tiempoNull() {
+        // La ruta puede haberse eliminado despues de crear el pedido: el mapper ya lo
+        // contemplaba para id y nombre, el tiempo tiene que seguir la misma regla.
+        PedidoDomicilioResponseDTO dto = pedidoMapper.toDomicilioDTO(domicilioCon(null));
+
+        assertNull(dto.getTiempoEstimadoMin());
+        assertNull(dto.getNombreRuta());
     }
 }

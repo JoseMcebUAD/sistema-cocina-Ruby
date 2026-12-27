@@ -24,4 +24,13 @@ public class RutaWebResponseDTO {
 
     /** Fin de la ventana horaria de reparto del grupo (OrdenRuta). Null si no tiene grupo asignado. */
     private LocalTime horaLlegadaHasta;
+
+    /**
+     * Minutos estimados de reparto del grupo (OrdenRuta). Null si no tiene grupo asignado.
+     *
+     * <p>El dato ya vivia en {@code orden_ruta} y el front ya lo tenia tipado, pero el DTO no lo
+     * mandaba: el carrito mostraba un estimado calculado a mano segun la hora del dia, el mismo
+     * para todas las zonas. Con este campo el cliente ve el tiempo real de su zona.
+     */
+    private Integer tiempoEstimadoMin;
 }
