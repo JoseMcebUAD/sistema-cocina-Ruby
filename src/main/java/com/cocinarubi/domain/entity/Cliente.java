@@ -78,4 +78,15 @@ public class Cliente {
 
     @Column(name = "huella")
     private String huella;
+
+    /**
+     * Cuenta web con la sesión abierta en este dispositivo; {@code null} si navega como invitado.
+     *
+     * <p>Es el único dato que distingue una sesión autenticada de una anónima. Antes se deducía
+     * mirando si algún pedido viejo del {@code uuid_cliente} tenía {@code id_usuario_web}, pero
+     * ese sello no se borra nunca: el dispositivo seguía contando como "con cuenta" después de
+     * cerrar sesión. Se escribe en el registro y el login, y vuelve a {@code null} en el logout.</p>
+     */
+    @Column(name = "id_cuenta_cliente_web")
+    private Integer idCuentaClienteWeb;
 }

@@ -4,6 +4,7 @@ import com.cocinarubi.dao.ClienteCuentaWebRepository;
 import com.cocinarubi.dao.ClienteRepository;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.dao.RutaRepository;
+import com.cocinarubi.domain.entity.Cliente;
 import com.cocinarubi.domain.entity.OrdenRuta;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.entity.Ruta;
@@ -27,6 +28,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -79,32 +81,43 @@ public class ClienteWebServiceTest {
         return new PageImpl<>(Collections.emptyList(), PAGEABLE, 0);
     }
 
+    /** Dispositivo tal como lo deja el logout: sin cuenta abierta. */
+    private void dispositivoInvitado() {
+        when(clienteRepository.findByUuidCliente(UUID_CLIENTE))
+                .thenReturn(Optional.of(Cliente.builder().uuidCliente(UUID_CLIENTE).build()));
+    }
+
+    /** Dispositivo con sesión de cuenta abierta. */
+    private void dispositivoConSesionDeCuenta() {
+        when(clienteRepository.findByUuidCliente(UUID_CLIENTE))
+                .thenReturn(Optional.of(Cliente.builder()
+                        .uuidCliente(UUID_CLIENTE)
+                        .idCuentaClienteWeb(ID_USUARIO_WEB)
+                        .build()));
+    }
+
     // ── ultimosPedidos: routing invitado vs cuenta ───────────────────────────
 
     @Test
-    @DisplayName("Invitado: lookup vacío → usa findPorUuidClientePaginado (solo dispositivo)")
+    @DisplayName("Invitado: sin cuenta abierta → usa findPorUuidClientePaginado (solo dispositivo)")
     void ultimosPedidos_invitado_usaQueryDeDispositivo() {
-        // El dispositivo no tiene ningún pedido con idUsuarioWeb
-        when(pedidoRepository.findIdUsuarioWebByUuidCliente(eq(UUID_CLIENTE), any()))
-                .thenReturn(Collections.emptyList());
-        when(pedidoRepository.findPorUuidClientePaginado(UUID_CLIENTE, PAGEABLE))
+        dispositivoInvitado();
+        when(pedidoRepository.findPorUuidClientePaginado(eq(UUID_CLIENTE), any()))
                 .thenReturn(paginaVacia());
 
         service.ultimosPedidos(UUID_CLIENTE, PAGEABLE);
 
         // Debe usar la query simple de dispositivo
-        verify(pedidoRepository).findPorUuidClientePaginado(UUID_CLIENTE, PAGEABLE);
+        verify(pedidoRepository).findPorUuidClientePaginado(eq(UUID_CLIENTE), any());
         // Nunca debe llamar al historial combinado
         verify(pedidoRepository, never())
                 .findPorUuidClienteOIdUsuarioWeb(anyString(), any(), any());
     }
 
     @Test
-    @DisplayName("Con cuenta: lookup devuelve idUsuarioWeb → usa findPorUuidClienteOIdUsuarioWeb")
+    @DisplayName("Con cuenta abierta → usa findPorUuidClienteOIdUsuarioWeb")
     void ultimosPedidos_conCuenta_usaQueryCombinada() {
-        // El dispositivo tiene un pedido asociado a la cuenta
-        when(pedidoRepository.findIdUsuarioWebByUuidCliente(eq(UUID_CLIENTE), any()))
-                .thenReturn(List.of(ID_USUARIO_WEB));
+        dispositivoConSesionDeCuenta();
         when(pedidoRepository.findPorUuidClienteOIdUsuarioWeb(UUID_CLIENTE, ID_USUARIO_WEB, PAGEABLE))
                 .thenReturn(paginaVacia());
 
@@ -125,8 +138,7 @@ public class ClienteWebServiceTest {
         Page<Pedido> paginaCombinada = new PageImpl<>(
                 List.of(pedidoDeOtroDispositivo), PAGEABLE, 1);
 
-        when(pedidoRepository.findIdUsuarioWebByUuidCliente(eq(UUID_CLIENTE), any()))
-                .thenReturn(List.of(ID_USUARIO_WEB));
+        dispositivoConSesionDeCuenta();
         when(pedidoRepository.findPorUuidClienteOIdUsuarioWeb(UUID_CLIENTE, ID_USUARIO_WEB, PAGEABLE))
                 .thenReturn(paginaCombinada);
         PedidoResponseDTO dto = new PedidoResponseDTO();
@@ -155,18 +167,48 @@ public class ClienteWebServiceTest {
     }
 
     @Test
-    @DisplayName("ultimosPedidos: el lookup limita a 1 fila (PageRequest.of(0, 1))")
-    void ultimosPedidos_lookup_limitaAUnaFila() {
-        when(pedidoRepository.findIdUsuarioWebByUuidCliente(eq(UUID_CLIENTE), any()))
-                .thenReturn(Collections.emptyList());
+    @DisplayName("Invitado: el size se topa en 5 aunque pidan más (no se puede bypassear)")
+    void ultimosPedidos_invitado_topaElSize() {
+        dispositivoInvitado();
+        when(pedidoRepository.findPorUuidClientePaginado(anyString(), any()))
+                .thenReturn(paginaVacia());
+
+        service.ultimosPedidos(UUID_CLIENTE, PageRequest.of(0, 100));
+
+        // El tope vale aunque el cliente llame al endpoint con ?size=100
+        verify(pedidoRepository).findPorUuidClientePaginado(
+                eq(UUID_CLIENTE), eq(PageRequest.of(0, 5)));
+    }
+
+    @Test
+    @DisplayName("Tras cerrar sesión el dispositivo deja de ver el historial de la cuenta")
+    void ultimosPedidos_trasLogout_noUsaElHistorialDeLaCuenta() {
+        // Regresión del bug de logout: el dispositivo había iniciado sesión, así que sus
+        // pedidos quedaron con id_usuario_web. Antes eso bastaba para seguir entrando al
+        // historial combinado para siempre; ahora manda la sesión, que el logout cerró.
+        dispositivoInvitado();
+        when(pedidoRepository.findPorUuidClientePaginado(anyString(), any()))
+                .thenReturn(paginaVacia());
+
+        service.ultimosPedidos(UUID_CLIENTE, PageRequest.of(0, 50));
+
+        verify(pedidoRepository, never())
+                .findPorUuidClienteOIdUsuarioWeb(anyString(), any(), any());
+        verify(pedidoRepository).findPorUuidClientePaginado(
+                eq(UUID_CLIENTE), eq(PageRequest.of(0, 5)));
+    }
+
+    @Test
+    @DisplayName("Dispositivo desconocido: se trata como invitado, no revienta")
+    void ultimosPedidos_dispositivoDesconocido_esInvitado() {
+        when(clienteRepository.findByUuidCliente(UUID_CLIENTE)).thenReturn(Optional.empty());
         when(pedidoRepository.findPorUuidClientePaginado(anyString(), any()))
                 .thenReturn(paginaVacia());
 
         service.ultimosPedidos(UUID_CLIENTE, PAGEABLE);
 
-        // El Pageable del lookup debe pedir exactamente 1 fila en la página 0
-        verify(pedidoRepository).findIdUsuarioWebByUuidCliente(
-                eq(UUID_CLIENTE), eq(PageRequest.of(0, 1)));
+        verify(pedidoRepository).findPorUuidClientePaginado(
+                eq(UUID_CLIENTE), eq(PageRequest.of(0, 5)));
     }
 
     // ── rutas: tiempo estimado de reparto (CARD-94) ──────────────────────────
