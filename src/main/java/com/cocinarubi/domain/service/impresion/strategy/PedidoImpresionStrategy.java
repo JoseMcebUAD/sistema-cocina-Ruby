@@ -75,6 +75,7 @@ public class PedidoImpresionStrategy implements ImpresionStrategy {
 
         data.setComentario(dto.getComentario());
         data.setTarifasEspeciales(dto.getTarifasEspeciales());
+        data.setOfertasAplicadas(dto.getOfertasAplicadas());
         return data;
     }
 }

@@ -10,6 +10,8 @@ import com.cocinarubi.DBConstants.TipoDescuento;
 import com.cocinarubi.presentation.dto.response.BasicoPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComidaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.DesayunoPedidoResponseDTO;
+import com.cocinarubi.presentation.dto.response.OfertaPedidoLineaResponseDTO;
+import com.cocinarubi.presentation.dto.response.OfertaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoDomicilioCocinaResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoDomicilioResponseDTO;
 import com.cocinarubi.presentation.dto.response.ProductoCocinaPedidoResponseDTO;
@@ -82,6 +84,9 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         renderDesayunos(escpos, data.getDesayunos());
         renderBasicos(escpos, data.getBasicos());
         renderProductosCocina(escpos, data.getProductosCocina());
+
+        // Ofertas aplicadas al pedido (nombre, productos consumidos y ahorro)
+        renderOfertas(escpos, data.getOfertasAplicadas());
 
         // Nota libre del operador (comentario del pedido)
         renderComentario(escpos, data.getComentario());
@@ -221,6 +226,33 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         escpos.write("Pago en " + ETIQUETA_METODO_PAGO.getOrDefault(
                 data.getMetodoPagoSecundario().name(), data.getMetodoPagoSecundario().name()) + ": ")
               .writeLF(subtitleStyle, FORMATO_PRECIO.format(pagoSecundario));
+    }
+
+    private void renderOfertas(EscPos escpos, List<OfertaPedidoResponseDTO> ofertas) throws IOException {
+        if (ofertas == null || ofertas.isEmpty()) return;
+        escpos.feed(1);
+        escpos.writeLF(Constants.SEPARADOR_TICKET);
+        escpos.writeLF(subtitleStyle, "OFERTAS APLICADAS");
+
+        for (OfertaPedidoResponseDTO o : ofertas) {
+            escpos.writeLF(formatter.formatearLineaTotal(
+                    o.getNombreOferta(),
+                    FORMATO_PRECIO.format(o.getPrecioAplicado()),
+                    anchoEfectivo));
+
+            if (o.getProductos() != null) {
+                for (OfertaPedidoLineaResponseDTO ln : o.getProductos()) {
+                    escpos.writeLF("  - " + ln.getCantidadConsumida() + "x " + ln.getNombreProducto());
+                }
+            }
+
+            if (o.getAhorro() != null) {
+                escpos.writeLF(formatter.formatearLineaTotal(
+                        "  Ahorro",
+                        "-" + FORMATO_PRECIO.format(o.getAhorro()),
+                        anchoEfectivo));
+            }
+        }
     }
 
     // Nota libre del operador; se imprime al final antes del corte
