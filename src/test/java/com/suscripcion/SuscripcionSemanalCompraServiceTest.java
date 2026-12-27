@@ -1,6 +1,7 @@
 package com.suscripcion;
 
 import com.cocinarubi.Constants;
+import com.cocinarubi.DBConstants.EstadoSuscripcion;
 import com.cocinarubi.DBConstants.Estatus;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
@@ -540,5 +541,56 @@ public class SuscripcionSemanalCompraServiceTest {
                 "debe decir hasta cuando vale: " + ex.getMessage());
         verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
         System.out.println("[OK] HU03 bloqueo la renovacion anticipada a dos dias");
+    }
+
+    // ── Estado explicito (CARD-149) ──────────────────────────────────────────
+
+    @Test
+    @DisplayName("comprarPaquete - nace en PENDIENTE_PAGO, no solo con el flag apagado")
+    public void comprarPaquete_naceEnPendienteDePago() {
+        // El flag por si solo no distingue «esperando que la cocina confirme» de
+        // «apagada»: eso es lo que el estado agrega, y lo que el perfil del cliente
+        // necesita para explicar por que todavia no puede usarla.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        stubSaveConId();
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertEquals(EstadoSuscripcion.PENDIENTE_PAGO, resp.getEstado());
+
+        ArgumentCaptor<SuscripcionSemanal> captor = ArgumentCaptor.forClass(SuscripcionSemanal.class);
+        verify(suscripcionSemanalRepository).save(captor.capture());
+        SuscripcionSemanal guardada = captor.getValue();
+        assertEquals(EstadoSuscripcion.PENDIENTE_PAGO, guardada.getEstado());
+        // Las dos columnas tienen que contar lo mismo.
+        assertFalse(guardada.isActivo(), "el flag debe acompaniar al estado");
+
+        System.out.println("[OK] la compra nace en PENDIENTE_PAGO");
+    }
+
+    @Test
+    @DisplayName("marcarActiva / marcarPendienteDePago dejan flag y estado en sintonia")
+    public void helpersDeEstado_mantienenAmbasColumnas() {
+        // El riesgo real de tener dos columnas que dicen lo mismo es que se separen.
+        // Los helpers existen para que nadie toque una sin la otra.
+        SuscripcionSemanal s = SuscripcionSemanal.builder().build();
+
+        s.marcarActiva();
+        assertEquals(EstadoSuscripcion.ACTIVA, s.getEstado());
+        assertTrue(s.isActivo());
+
+        s.marcarPendienteDePago();
+        assertEquals(EstadoSuscripcion.PENDIENTE_PAGO, s.getEstado());
+        assertFalse(s.isActivo());
+
+        // Apagar una activa la devuelve a pendiente: con dos estados no hay «cancelada».
+        s.sincronizarEstadoDesdeActivo(true);
+        assertEquals(EstadoSuscripcion.ACTIVA, s.getEstado());
+        s.sincronizarEstadoDesdeActivo(false);
+        assertEquals(EstadoSuscripcion.PENDIENTE_PAGO, s.getEstado());
+        assertFalse(s.isActivo());
+
+        System.out.println("[OK] flag y estado no se separan");
     }
 }

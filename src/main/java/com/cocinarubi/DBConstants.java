@@ -116,6 +116,20 @@ public class DBConstants {
     public enum OrigenSuscripcion { COCINA, WEB }
 
     /**
+     * Estado de una suscripción semanal (CARD-149).
+     *
+     * <p>El cobro no ocurre dentro del sistema: el cliente lo acuerda con la cocina
+     * y es la cocina la que habilita la suscripción desde el panel. Con el booleano
+     * {@code activo} a secas no se distinguía una compra recién hecha —esperando
+     * confirmación— de una apagada, y el cliente no podía saber si su pago estaba
+     * en camino.
+     *
+     * <p>Son dos y no tres por decisión del negocio: apagar una activa la devuelve
+     * a {@code PENDIENTE_PAGO}. No hay estado de cancelada.
+     */
+    public enum EstadoSuscripcion { PENDIENTE_PAGO, ACTIVA }
+
+    /**
      * Días de la semana usados en {@code paquete_template.dias_habilitados} y
      * {@code suscripcion_semanal.dias_habilitados} como CSV (ej. "LUN,MAR,MIE,JUE,VIE").
      * Se usa el valor ordinal 1..7 para alinear con {@link java.time.DayOfWeek}.

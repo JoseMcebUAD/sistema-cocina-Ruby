@@ -1,6 +1,7 @@
 package com.cocinarubi.domain.service;
 
 import com.cocinarubi.Constants;
+import com.cocinarubi.DBConstants.EstadoSuscripcion;
 import com.cocinarubi.DBConstants.DiaSemana;
 import com.cocinarubi.DBConstants.Estatus;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
@@ -121,6 +122,9 @@ public class SuscripcionSemanalService {
                 .metodoPago(dto.getMetodoPago())
                 .codigoRecuperacion(codigo)
                 .activo(dto.isActivo())
+                .estado(dto.isActivo()
+                        ? EstadoSuscripcion.ACTIVA
+                        : EstadoSuscripcion.PENDIENTE_PAGO)
                 .origen(dto.getOrigen())
                 .comidas(new ArrayList<>())
                 .build();
@@ -140,7 +144,10 @@ public class SuscripcionSemanalService {
         existente.setComidasPorDia(dto.getComidasPorDia());
         existente.setPrecioSuscripcion(dto.getPrecioSuscripcion());
         existente.setMetodoPago(dto.getMetodoPago());
-        existente.setActivo(dto.isActivo());
+        // Aca es donde la cocina habilita la suscripcion al recibir el pago. Se usa
+        // el helper y no setActivo para que el flag y el estado no se separen: son
+        // dos columnas que cuentan lo mismo (CARD-149).
+        existente.sincronizarEstadoDesdeActivo(dto.isActivo());
         return toResponseDTO(suscripcionSemanalRepository.save(existente));
     }
 
@@ -408,6 +415,7 @@ public class SuscripcionSemanalService {
                 // notara y la apagara. No hay plazo ni proceso automatico: el switch de
                 // la pantalla de suscripciones es el unico que la enciende.
                 .activo(false)
+                .estado(EstadoSuscripcion.PENDIENTE_PAGO)
                 .origen(origen)
                 // Snapshot del template (épica HU02):
                 .idPaqueteTemplate(template.getIdPaqueteTemplate())
@@ -505,6 +513,12 @@ public class SuscripcionSemanalService {
                 entidad.isActivo(),
                 entidad.getOrigen()
         );
+        // Las filas legacy anteriores a la V76 ya quedaron pobladas por la migracion,
+        // pero una entidad construida en memoria (tests, flujos que no pasan por el
+        // builder) puede traerlo en null: se deriva del flag para no exponer un hueco.
+        dto.setEstado(entidad.getEstado() != null
+                ? entidad.getEstado()
+                : (entidad.isActivo() ? EstadoSuscripcion.ACTIVA : EstadoSuscripcion.PENDIENTE_PAGO));
         dto.setIdPaqueteTemplate(entidad.getIdPaqueteTemplate());
         dto.setIdCuentaClienteWeb(entidad.getIdCuentaClienteWeb());
         dto.setFechaInicio(entidad.getFechaInicio());
