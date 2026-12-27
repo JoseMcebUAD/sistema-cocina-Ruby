@@ -313,9 +313,9 @@ public class SuscripcionSemanalService {
      * <ul>
      *   <li>{@code /web/suscripciones/mi-activa} no la devuelve hasta que la
      *       activen: esa consulta exige {@code activo=true}.</li>
-     *   <li>La validación HU03 de "no acumulable" también exige {@code activo=true},
-     *       así que no bloquea a quien compre otra vez mientras la primera sigue
-     *       pendiente de activación.</li>
+     *   <li>La validación HU03 de "no acumulable" mira activas <b>y</b> pendientes,
+     *       justamente para que una compra sin confirmar no deje comprar de nuevo
+     *       (CARD-147).</li>
      * </ul>
      */
     @Transactional
@@ -342,18 +342,41 @@ public class SuscripcionSemanalService {
                     HttpStatus.CONFLICT, ErrorCode.VALIDACION);
         }
 
-        // HU03: bloquea compras acumulables. Se aplica siempre que haya cuenta
-        // web asociada (sin importar origen) para que un admin que compra a
-        // nombre de un registrado tampoco acumule.
+        // HU03 (CARD-147): bloquea acumular el MISMO paquete. Se aplica siempre que
+        // haya cuenta web asociada (sin importar origen) para que un admin que compra
+        // a nombre de un registrado tampoco acumule.
+        //
+        // La regla es por paquete, no por cliente: tener el semanal no impide comprar
+        // uno distinto. Y mira tanto las activas como las pendientes, porque desde
+        // CARD-146 la compra nace inactiva y, si solo mirara el flag, el cliente
+        // podria comprar el mismo paquete muchas veces mientras la cocina no llega
+        // a ver la primera.
         if (dto.getIdCuentaClienteWeb() != null) {
             LocalDate hoy = LocalDate.now(Constants.ZONA_MERIDA);
             suscripcionSemanalRepository
-                    .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
-                            dto.getIdCuentaClienteWeb(), hoy)
-                    .ifPresent(activa -> {
-                        throw new BusinessException(
-                                "Ya tienes una subscripción activa hasta " + activa.getFechaExpiracion(),
-                                HttpStatus.CONFLICT, ErrorCode.SUBSCRIPCION_YA_ACTIVA);
+                    .findFirstByIdCuentaClienteWebAndIdPaqueteTemplateAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                            dto.getIdCuentaClienteWeb(), template.getIdPaqueteTemplate(), hoy)
+                    .ifPresent(existente -> {
+                        // Pendiente de pago: no hay nada que renovar todavia, la cocina
+                        // ni siquiera la confirmo. Bloquea sin ventana.
+                        if (!existente.isActivo()) {
+                            throw new BusinessException(
+                                    "Ya compraste '" + template.getNombre() + "' y está pendiente de que la"
+                                            + " cocina confirme tu pago. Coordínalo con ellos antes de comprar"
+                                            + " de nuevo.",
+                                    HttpStatus.CONFLICT, ErrorCode.SUBSCRIPCION_YA_ACTIVA);
+                        }
+                        // Activa: se deja renovar recien cuando le queda un dia o menos.
+                        // isAfter y no isBefore: si expira hoy o manana ya entra en la
+                        // ventana, asi el cliente puede encadenar sin quedarse un dia sin
+                        // servicio esperando a que caduque.
+                        if (existente.getFechaExpiracion().isAfter(hoy.plusDays(1))) {
+                            throw new BusinessException(
+                                    "Ya tienes '" + template.getNombre() + "' activa hasta "
+                                            + existente.getFechaExpiracion()
+                                            + ". Podrás renovarla el día antes de que venza.",
+                                    HttpStatus.CONFLICT, ErrorCode.SUBSCRIPCION_YA_ACTIVA);
+                        }
                     });
         }
 

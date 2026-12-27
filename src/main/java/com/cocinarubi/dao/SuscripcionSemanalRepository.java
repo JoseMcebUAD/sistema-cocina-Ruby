@@ -24,12 +24,21 @@ public interface SuscripcionSemanalRepository extends JpaRepository<SuscripcionS
     Optional<SuscripcionSemanal> findByUuidCliente(String uuidCliente);
 
     /**
-     * HU03: devuelve la subscripción activa del cliente web (si existe) para
-     * bloquear compras acumulables. Se considera "activa" cuando el flag
-     * {@code activo=true} y {@code fecha_expiracion >= hoy}.
+     * CARD-147: la subscripción vigente del cliente <b>para un paquete concreto</b>,
+     * esté activa o pendiente de que la cocina confirme el pago.
+     *
+     * <p>A diferencia de las dos de arriba, esta <b>no</b> filtra por
+     * {@code activo}: desde CARD-146 la compra nace inactiva, y una compra
+     * pendiente tiene que bloquear igual que una activa — si no, el cliente
+     * puede comprar el mismo paquete varias veces mientras la cocina todavía
+     * no vio la primera. Quién bloquea y quién no lo decide el servicio, que
+     * es el que conoce la ventana de renovación.
+     *
+     * <p>Filtra por template y no por cliente a secas porque la regla es por
+     * paquete: tener el semanal no impide comprar uno distinto.
      */
-    Optional<SuscripcionSemanal> findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
-            Integer idCuentaClienteWeb, LocalDate hoy);
+    Optional<SuscripcionSemanal> findFirstByIdCuentaClienteWebAndIdPaqueteTemplateAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+            Integer idCuentaClienteWeb, Integer idPaqueteTemplate, LocalDate hoy);
 
     /**
      * HU26: devuelve la subscripción activa del dispositivo autenticado (si

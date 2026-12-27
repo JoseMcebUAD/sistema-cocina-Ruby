@@ -1,5 +1,6 @@
 package com.suscripcion;
 
+import com.cocinarubi.Constants;
 import com.cocinarubi.DBConstants.Estatus;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
@@ -357,8 +358,8 @@ public class SuscripcionSemanalCompraServiceTest {
                 .build();
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(suscripcionSemanalRepository
-                .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
-                        eq(99), any(java.time.LocalDate.class)))
+                .findFirstByIdCuentaClienteWebAndIdPaqueteTemplateAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        eq(99), eq(10), any(java.time.LocalDate.class)))
                 .thenReturn(java.util.Optional.of(activa));
 
         BusinessException ex = assertThrows(BusinessException.class,
@@ -403,8 +404,8 @@ public class SuscripcionSemanalCompraServiceTest {
 
         // El query de HU03 NO se invoca cuando no hay cuenta.
         verify(suscripcionSemanalRepository, never())
-                .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
-                        any(), any());
+                .findFirstByIdCuentaClienteWebAndIdPaqueteTemplateAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        any(), any(), any());
         System.out.println("[OK] HU03 no se ejecuta sin idCuentaClienteWeb");
     }
 
@@ -433,5 +434,111 @@ public class SuscripcionSemanalCompraServiceTest {
         assertFalse(captor.getValue().isActivo(), "la fila persistida debe nacer inactiva");
 
         System.out.println("[OK] la compra deja la suscripcion inactiva, pendiente de la cocina");
+    }
+
+    // ── HU03 por paquete y ventana de renovacion (CARD-147) ──────────────────
+
+    /** Deja al repositorio devolviendo `vigente` para el paquete 10 del cliente 99. */
+    private void stubVigenteDelMismoPaquete(SuscripcionSemanal vigente) {
+        when(suscripcionSemanalRepository
+                .findFirstByIdCuentaClienteWebAndIdPaqueteTemplateAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        eq(99), eq(10), any(java.time.LocalDate.class)))
+                .thenReturn(java.util.Optional.of(vigente));
+    }
+
+    private SuscripcionSemanal vigente(boolean activo, java.time.LocalDate expiracion) {
+        return SuscripcionSemanal.builder()
+                .idSuscripcionSemanal(77)
+                .idCuentaClienteWeb(99)
+                .idPaqueteTemplate(10)
+                .activo(activo)
+                .fechaExpiracion(expiracion)
+                .build();
+    }
+
+    @Test
+    @DisplayName("HU03: una compra PENDIENTE del mismo paquete bloquea otra igual")
+    public void comprarPaquete_hu03_pendiente_bloquea() {
+        // Desde CARD-146 la compra nace inactiva. Si la regla solo mirara activo=true,
+        // el cliente podria comprar el mismo paquete muchas veces mientras la cocina
+        // todavia no confirmo el pago de la primera.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        stubVigenteDelMismoPaquete(vigente(false, java.time.LocalDate.of(2099, 12, 31)));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> suscripcionSemanalService.comprarPaquete(dtoCompra()));
+
+        assertEquals(ErrorCode.SUBSCRIPCION_YA_ACTIVA, ex.getTipoErrorCode());
+        assertTrue(ex.getMessage().contains("pendiente"),
+                "debe explicar que esta pendiente de la cocina: " + ex.getMessage());
+        verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 bloqueo la compra con una pendiente del mismo paquete");
+    }
+
+    @Test
+    @DisplayName("HU03: tener un paquete no impide comprar OTRO distinto")
+    public void comprarPaquete_hu03_otroPaquete_sePermite() {
+        // La regla es por paquete. El repositorio filtra por template, asi que para
+        // uno distinto no hay vigente y la compra pasa: ese es justamente el caso
+        // que la version anterior bloqueaba de mas, porque consultaba por cliente.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        stubSaveConId();
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertNotNull(resp);
+        verify(suscripcionSemanalRepository).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 permitio comprar un paquete distinto");
+    }
+
+    @Test
+    @DisplayName("HU03: la renovacion se habilita cuando a la activa le queda un dia")
+    public void comprarPaquete_hu03_ventanaRenovacion_permite() {
+        // Vence manana: entra en la ventana, para que el cliente pueda encadenar sin
+        // quedarse un dia sin servicio esperando a que caduque.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        stubVigenteDelMismoPaquete(
+                vigente(true, java.time.LocalDate.now(Constants.ZONA_MERIDA).plusDays(1)));
+        stubSaveConId();
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertNotNull(resp);
+        verify(suscripcionSemanalRepository).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 dejo renovar a un dia del vencimiento");
+    }
+
+    @Test
+    @DisplayName("HU03: vencer hoy tambien habilita la renovacion")
+    public void comprarPaquete_hu03_venceHoy_permite() {
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        stubVigenteDelMismoPaquete(
+                vigente(true, java.time.LocalDate.now(Constants.ZONA_MERIDA)));
+        stubSaveConId();
+
+        assertNotNull(suscripcionSemanalService.comprarPaquete(dtoCompra()));
+        System.out.println("[OK] HU03 dejo renovar el mismo dia del vencimiento");
+    }
+
+    @Test
+    @DisplayName("HU03: a dos dias del vencimiento todavia NO se puede renovar")
+    public void comprarPaquete_hu03_dosDias_bloquea() {
+        // Limite exacto de la ventana: con dos dias por delante sigue bloqueada.
+        // Es el borde que separa este caso del de arriba.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        java.time.LocalDate expira = java.time.LocalDate.now(Constants.ZONA_MERIDA).plusDays(2);
+        stubVigenteDelMismoPaquete(vigente(true, expira));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> suscripcionSemanalService.comprarPaquete(dtoCompra()));
+
+        assertEquals(ErrorCode.SUBSCRIPCION_YA_ACTIVA, ex.getTipoErrorCode());
+        assertTrue(ex.getMessage().contains(expira.toString()),
+                "debe decir hasta cuando vale: " + ex.getMessage());
+        verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 bloqueo la renovacion anticipada a dos dias");
     }
 }
