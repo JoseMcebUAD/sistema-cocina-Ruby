@@ -128,7 +128,8 @@ public class SuscripcionSemanalCompraServiceTest {
         assertEquals(1, resp.getComidasPorDia());
         assertEquals(1, resp.getComidas().size());
         assertEquals("Milanesa", resp.getComidas().get(0).getNombreAlMomento());
-        assertTrue(resp.isActivo());
+        // Nace inactiva: la cocina la activa a mano cuando recibe el pago.
+        assertFalse(resp.isActivo());
         assertEquals(OrigenSuscripcion.WEB, resp.getOrigen());
         System.out.println("[OK] snapshot completo persistido para id=" + resp.getIdSuscripcionSemanal());
     }
@@ -405,5 +406,32 @@ public class SuscripcionSemanalCompraServiceTest {
                 .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
                         any(), any());
         System.out.println("[OK] HU03 no se ejecuta sin idCuentaClienteWeb");
+    }
+
+    // ── Activación manual (CARD-146) ─────────────────────────────────────────
+
+    @Test
+    @DisplayName("comprarPaquete - la subscripción nace INACTIVA: la activa la cocina a mano")
+    public void comprarPaquete_naceInactiva() {
+        // Regresion: comprarPaquete ponia .activo(true) sin mirar el metodo de pago,
+        // asi que cualquiera quedaba con una suscripcion utilizable sin haber pagado.
+        // El cobro se acuerda por WhatsApp y la cocina la enciende desde el panel.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
+                Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa")));
+        stubSaveConId();
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertFalse(resp.isActivo(), "no debe activarse sola al comprar");
+
+        // Se comprueba sobre la entidad guardada y no solo sobre el DTO: lo que
+        // importa es lo que queda en la base, que es contra lo que consultan
+        // /mi-activa y la validacion de no acumulable.
+        ArgumentCaptor<SuscripcionSemanal> captor = ArgumentCaptor.forClass(SuscripcionSemanal.class);
+        verify(suscripcionSemanalRepository).save(captor.capture());
+        assertFalse(captor.getValue().isActivo(), "la fila persistida debe nacer inactiva");
+
+        System.out.println("[OK] la compra deja la suscripcion inactiva, pendiente de la cocina");
     }
 }

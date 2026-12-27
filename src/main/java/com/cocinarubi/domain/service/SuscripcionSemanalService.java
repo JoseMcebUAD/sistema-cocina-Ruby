@@ -306,6 +306,17 @@ public class SuscripcionSemanalService {
      *
      * <p>HU03 (no acumulable) y HU05 (solo clientes registrados) se insertarán
      * acá como validaciones adicionales antes del save.
+     *
+     * <p><b>La subscripción se crea inactiva.</b> El pago se acuerda fuera del
+     * sistema y la cocina la activa a mano desde el panel. Dos consecuencias que
+     * conviene tener presentes:
+     * <ul>
+     *   <li>{@code /web/suscripciones/mi-activa} no la devuelve hasta que la
+     *       activen: esa consulta exige {@code activo=true}.</li>
+     *   <li>La validación HU03 de "no acumulable" también exige {@code activo=true},
+     *       así que no bloquea a quien compre otra vez mientras la primera sigue
+     *       pendiente de activación.</li>
+     * </ul>
      */
     @Transactional
     public SuscripcionSemanalResponseDTO comprarPaquete(SuscripcionSemanalCompraRequestDTO dto) {
@@ -366,7 +377,14 @@ public class SuscripcionSemanalService {
                 .precioSuscripcion(template.getPrecio())
                 .metodoPago(dto.getMetodoPago())
                 .codigoRecuperacion(generarCodigoAutomatico())
-                .activo(true)
+                // Nace INACTIVA a proposito. El cobro no ocurre dentro del sistema: el
+                // cliente arregla el pago con la cocina por WhatsApp, en efectivo o por
+                // transferencia, y es la cocina la que la activa a mano desde el panel
+                // de mobile cuando el dinero le llega. Antes nacia activa y cualquiera
+                // podia consumir una suscripcion sin haber pagado, hasta que alguien lo
+                // notara y la apagara. No hay plazo ni proceso automatico: el switch de
+                // la pantalla de suscripciones es el unico que la enciende.
+                .activo(false)
                 .origen(origen)
                 // Snapshot del template (épica HU02):
                 .idPaqueteTemplate(template.getIdPaqueteTemplate())
