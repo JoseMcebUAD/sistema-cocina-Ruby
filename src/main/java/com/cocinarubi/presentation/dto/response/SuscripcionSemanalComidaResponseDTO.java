@@ -1,6 +1,6 @@
 package com.cocinarubi.presentation.dto.response;
 
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 
 /**
  * Línea de comida snapshot-eada al momento de comprar una subscripción
@@ -11,14 +11,14 @@ import com.cocinarubi.DBConstants.TipoLineaCombo;
 public class SuscripcionSemanalComidaResponseDTO {
 
     private int idSuscripcionSemanalComida;
-    private TipoLineaCombo tipoProducto;
+    private CategoriaProducto tipoProducto;
     private int idProducto;
     private String nombreAlMomento;
     private int cantidad;
 
     public SuscripcionSemanalComidaResponseDTO() {}
 
-    public SuscripcionSemanalComidaResponseDTO(int idSuscripcionSemanalComida, TipoLineaCombo tipoProducto,
+    public SuscripcionSemanalComidaResponseDTO(int idSuscripcionSemanalComida, CategoriaProducto tipoProducto,
                                                int idProducto, String nombreAlMomento, int cantidad) {
         this.idSuscripcionSemanalComida = idSuscripcionSemanalComida;
         this.tipoProducto = tipoProducto;
@@ -30,8 +30,8 @@ public class SuscripcionSemanalComidaResponseDTO {
     public int getIdSuscripcionSemanalComida() { return idSuscripcionSemanalComida; }
     public void setIdSuscripcionSemanalComida(int idSuscripcionSemanalComida) { this.idSuscripcionSemanalComida = idSuscripcionSemanalComida; }
 
-    public TipoLineaCombo getTipoProducto() { return tipoProducto; }
-    public void setTipoProducto(TipoLineaCombo tipoProducto) { this.tipoProducto = tipoProducto; }
+    public CategoriaProducto getTipoProducto() { return tipoProducto; }
+    public void setTipoProducto(CategoriaProducto tipoProducto) { this.tipoProducto = tipoProducto; }
 
     public int getIdProducto() { return idProducto; }
     public void setIdProducto(int idProducto) { this.idProducto = idProducto; }

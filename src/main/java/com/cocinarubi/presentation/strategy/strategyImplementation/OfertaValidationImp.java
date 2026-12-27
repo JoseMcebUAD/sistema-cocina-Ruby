@@ -49,15 +49,14 @@ public class OfertaValidationImp implements ValidationStrategy<OfertaRequestDTO>
                  PRODUCTO_ESPECIFICO,
                  PRODUCTO_POR_CATEGORIA,
                  PRODUCTO_POR_SUBCATEGORIA,
-                 BASICO_ESPECIFICO,
-                 COMBO_ESPECIFICO -> {
+                 BASICO_ESPECIFICO -> {
                 if (linea.getIdReferencia() == null) {
                     throw new BusinessException(
                             "El modo " + modo + " requiere el campo 'idReferencia'",
                             HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
                 }
             }
-            default -> { /* PRODUCTO_GENERAL, BASICO_GENERAL, COMBO_GENERAL no requieren idReferencia */ }
+            default -> { /* PRODUCTO_GENERAL, BASICO_GENERAL no requieren idReferencia */ }
         }
     }
 }

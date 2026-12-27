@@ -101,14 +101,17 @@ public class ClienteWebServiceTest {
     @Test
     @DisplayName("Invitado: sin cuenta abierta → usa findPorUuidClientePaginado (solo dispositivo)")
     void ultimosPedidos_invitado_usaQueryDeDispositivo() {
-        dispositivoInvitado();
-        when(pedidoRepository.findPorUuidClientePaginado(eq(UUID_CLIENTE), any()))
+        // El servicio aplica cap a MAX_SIZE_ANONIMO=5; PAGEABLE tiene size 10 → llega size 5
+        Pageable pageableAnonimo = PageRequest.of(0, 5);
+        when(pedidoRepository.findIdUsuarioWebByUuidCliente(eq(UUID_CLIENTE), any()))
+                .thenReturn(Collections.emptyList());
+        when(pedidoRepository.findPorUuidClientePaginado(UUID_CLIENTE, pageableAnonimo))
                 .thenReturn(paginaVacia());
 
         service.ultimosPedidos(UUID_CLIENTE, PAGEABLE);
 
-        // Debe usar la query simple de dispositivo
-        verify(pedidoRepository).findPorUuidClientePaginado(eq(UUID_CLIENTE), any());
+        // Debe usar la query simple de dispositivo con el pageable recortado
+        verify(pedidoRepository).findPorUuidClientePaginado(UUID_CLIENTE, pageableAnonimo);
         // Nunca debe llamar al historial combinado
         verify(pedidoRepository, never())
                 .findPorUuidClienteOIdUsuarioWeb(anyString(), any(), any());

@@ -1,18 +1,18 @@
 package com.cocinarubi.presentation.dto.response;
 
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 
 public class PaqueteTemplateLineaResponseDTO {
 
     private int idPaqueteTemplateComida;
-    private TipoLineaCombo tipoProducto;
+    private CategoriaProducto tipoProducto;
     private int idProducto;
     private String nombreProducto;
     private int cantidad;
 
     public PaqueteTemplateLineaResponseDTO() {}
 
-    public PaqueteTemplateLineaResponseDTO(int idPaqueteTemplateComida, TipoLineaCombo tipoProducto,
+    public PaqueteTemplateLineaResponseDTO(int idPaqueteTemplateComida, CategoriaProducto tipoProducto,
                                            int idProducto, String nombreProducto, int cantidad) {
         this.idPaqueteTemplateComida = idPaqueteTemplateComida;
         this.tipoProducto = tipoProducto;
@@ -24,8 +24,8 @@ public class PaqueteTemplateLineaResponseDTO {
     public int getIdPaqueteTemplateComida() { return idPaqueteTemplateComida; }
     public void setIdPaqueteTemplateComida(int idPaqueteTemplateComida) { this.idPaqueteTemplateComida = idPaqueteTemplateComida; }
 
-    public TipoLineaCombo getTipoProducto() { return tipoProducto; }
-    public void setTipoProducto(TipoLineaCombo tipoProducto) { this.tipoProducto = tipoProducto; }
+    public CategoriaProducto getTipoProducto() { return tipoProducto; }
+    public void setTipoProducto(CategoriaProducto tipoProducto) { this.tipoProducto = tipoProducto; }
 
     public int getIdProducto() { return idProducto; }
     public void setIdProducto(int idProducto) { this.idProducto = idProducto; }

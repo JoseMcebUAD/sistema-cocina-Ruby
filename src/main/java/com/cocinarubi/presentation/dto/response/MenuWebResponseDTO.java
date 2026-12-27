@@ -12,7 +12,6 @@ public class MenuWebResponseDTO {
     private List<ComidaMenuItemDTO> comidas;
     private List<BasicoResponseDTO> basicos;
     private List<DesayunoMenuItemDTO> desayunos;
-    private List<ComboResponseDTO> combos;
     private List<CategoriaMenuDTO> categorias;
     private List<ComplementoResponseDTO> complementos;
     private List<AnuncioResponseDTO> anuncios;
@@ -23,7 +22,6 @@ public class MenuWebResponseDTO {
     public MenuWebResponseDTO(List<ComidaMenuItemDTO> comidas,
                                List<BasicoResponseDTO> basicos,
                                List<DesayunoMenuItemDTO> desayunos,
-                               List<ComboResponseDTO> combos,
                                List<CategoriaMenuDTO> categorias,
                                List<ComplementoResponseDTO> complementos,
                                List<AnuncioResponseDTO> anuncios,
@@ -31,7 +29,6 @@ public class MenuWebResponseDTO {
         this.comidas = comidas;
         this.basicos = basicos;
         this.desayunos = desayunos;
-        this.combos = combos;
         this.categorias = categorias;
         this.complementos = complementos;
         this.anuncios = anuncios;
@@ -46,9 +43,6 @@ public class MenuWebResponseDTO {
 
     public List<DesayunoMenuItemDTO> getDesayunos() { return desayunos; }
     public void setDesayunos(List<DesayunoMenuItemDTO> desayunos) { this.desayunos = desayunos; }
-
-    public List<ComboResponseDTO> getCombos() { return combos; }
-    public void setCombos(List<ComboResponseDTO> combos) { this.combos = combos; }
 
     public List<CategoriaMenuDTO> getCategorias() { return categorias; }
     public void setCategorias(List<CategoriaMenuDTO> categorias) { this.categorias = categorias; }

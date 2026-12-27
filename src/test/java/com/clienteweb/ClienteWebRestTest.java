@@ -367,12 +367,12 @@ public class ClienteWebRestTest {
         JsonNode content = data.get("content");
         assertNotNull(content, "El Page debe exponer el campo 'content'. Body: " + response.getBody());
         assertTrue(content.isArray(), "Se esperaba un array en 'data.content'. Body: " + response.getBody());
-        assertEquals(10, data.get("size").asInt(),
-                "Sin parametros, el size default debe ser 10. Body: " + response.getBody());
+        assertEquals(5, data.get("size").asInt(),
+                "Sin parametros y usuario anonimo, el size debe ser 5 (cap CARD-101). Body: " + response.getBody());
         assertEquals(0, data.get("number").asInt(),
                 "Sin parametros, number debe ser 0. Body: " + response.getBody());
-        assertTrue(content.size() <= 10,
-                "No debe retornar más elementos que el size solicitado. Body: " + response.getBody());
+        assertTrue(content.size() <= 5,
+                "No debe retornar más elementos que el size efectivo (cap anonimo=5). Body: " + response.getBody());
         System.out.println("[OK] pedidos paginado default | count=" + content.size());
     }
 
@@ -461,6 +461,15 @@ public class ClienteWebRestTest {
 
         String uuidCookie = extraerCookieDeLista(response, "uuid_cliente");
         assertNotNull(uuidCookie, "POST /web/cuenta/login debe emitir uuid_cliente. Headers: " + response.getHeaders());
+
+        // El login invalida el token anterior del dispositivo y emite uno nuevo.
+        // webHeaders debe actualizarse con el token fresco o todos los tests
+        // posteriores que lo usen recibirán 401.
+        webHeaders = new HttpHeaders();
+        webHeaders.setBearerAuth(loginToken);
+        webHeaders.setContentType(MediaType.APPLICATION_JSON);
+        webHeaders.add("X-Fingerprint", "test-fp-" + UUID.randomUUID());
+
         System.out.println("[OK] login correcto | id=" + data.get("idCuentaClienteWeb").asInt());
     }
 
@@ -649,6 +658,15 @@ public class ClienteWebRestTest {
                 "Sin snapshot, direccion debe ser null. Body: " + response.getBody());
         assertTrue(data.get("carritoActivo") == null || data.get("carritoActivo").isNull(),
                 "Sin snapshot, carritoActivo debe ser null. Body: " + response.getBody());
+
+        // El login rota el token; actualizar webHeaders para que los tests siguientes no reciban 401
+        String freshToken = extraerCookieDeLista(response, "session_token");
+        if (freshToken != null && !freshToken.isBlank()) {
+            webHeaders = new HttpHeaders();
+            webHeaders.setBearerAuth(freshToken);
+            webHeaders.setContentType(MediaType.APPLICATION_JSON);
+            webHeaders.add("X-Fingerprint", "test-fp-" + UUID.randomUUID());
+        }
         System.out.println("[OK] login sin snapshot → null en los tres campos");
     }
 

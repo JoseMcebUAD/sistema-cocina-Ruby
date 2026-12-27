@@ -23,10 +23,11 @@ public class DBConstants {
     }
 
     /**
-     * Discriminador polimórfico para {@code combo_producto.tipo_producto}.
-     * Una línea de combo referencia UNA de estas cuatro tablas maestras según el valor.
+     * Discriminador polimórfico de categoría de producto para líneas que agrupan
+     * ítems de varias tablas maestras (comida/desayuno/complemento/producto_cocina).
+     * Lo usan Combo (saliendo del dominio), PaqueteTemplate y SuscripcionSemanal.
      */
-    public enum TipoLineaCombo { COMIDA, DESAYUNO, COMPLEMENTO, PRODUCTO_COCINA }
+    public enum CategoriaProducto { COMIDA, DESAYUNO, COMPLEMENTO, PRODUCTO_COCINA }
 
 
     /** Estado de disponibilidad de platillos para el menú web. */
@@ -74,13 +75,24 @@ public class DBConstants {
      * Discriminador polimórfico para {@code anuncio_producto.tipo_producto}.
      * Indica a qué tabla maestra pertenece el {@code id_producto} referenciado.
      */
-    public enum TipoProductoAnuncio { COMIDA, DESAYUNO, COMPLEMENTO, PRODUCTO_COCINA, BASICO, COMBO }
+    public enum TipoProductoAnuncio { COMIDA, DESAYUNO, COMPLEMENTO, PRODUCTO_COCINA, BASICO }
 
     /**
      * Tipo de entidad de catálogo que puede participar en una {@code Oferta}.
      * Desayuno queda excluido intencionalmente en v1.
      */
-    public enum TipoEntidadOferta { COMIDA, PRODUCTO_COCINA, BASICO, COMBO }
+    public enum TipoEntidadOferta { COMIDA, PRODUCTO_COCINA, BASICO }
+
+    /**
+     * Discriminador de {@link com.cocinarubi.domain.entity.Oferta}.
+     * <ul>
+     *   <li>{@code COMBO} — el cliente la elige explícitamente desde el catálogo (reemplazo
+     *       del antiguo módulo Combo).</li>
+     *   <li>{@code REGLA} — el backend la detecta automáticamente al guardar el pedido si
+     *       las líneas coinciden con el matching definido.</li>
+     * </ul>
+     */
+    public enum TipoOferta { COMBO, REGLA }
 
     /**
      * Modo de matching de una línea ({@code oferta_linea}) dentro de una {@code Oferta}.
@@ -95,8 +107,6 @@ public class DBConstants {
      *   <li>{@code PRODUCTO_GENERAL} → null (cualquier ProductoCocina).</li>
      *   <li>{@code BASICO_ESPECIFICO} → idBasico.</li>
      *   <li>{@code BASICO_GENERAL} → null (cualquier Basico).</li>
-     *   <li>{@code COMBO_ESPECIFICO} → idCombo.</li>
-     *   <li>{@code COMBO_GENERAL} → null (cualquier Combo).</li>
      * </ul>
      */
     public enum ModoMatchOferta {
@@ -107,9 +117,7 @@ public class DBConstants {
         PRODUCTO_POR_SUBCATEGORIA,
         PRODUCTO_GENERAL,
         BASICO_ESPECIFICO,
-        BASICO_GENERAL,
-        COMBO_ESPECIFICO,
-        COMBO_GENERAL
+        BASICO_GENERAL
     }
 
     /** Indica si una suscripción semanal fue creada por el operador (COCINA) o comprada por el cliente vía web (WEB). */

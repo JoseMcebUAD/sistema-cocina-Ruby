@@ -28,7 +28,6 @@ import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import com.cocinarubi.presentation.strategy.strategyImplementation.PedidoConfirmationImp;
 import com.cocinarubi.presentation.strategy.strategyImplementation.PedidoValidationImp;
 import com.cocinarubi.domain.mapper.OfertaMapper;
-import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 
@@ -62,7 +61,6 @@ public class PedidoServiceTest {
     @Mock private CatalogoPedidoService catalogoPedido;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private TarifaEspecialRepository tarifaEspecialRepository;
-    @Mock private ComboService comboService;
     @Mock private ClienteRepository clienteRepository;
     @Mock private OfertaMapper ofertaMapper;
     @Mock private MercadoPagoTransaccionRepository transaccionRepository;
@@ -73,7 +71,7 @@ public class PedidoServiceTest {
 
     @BeforeEach
     void setUp() {
-        pedidoMapper = spy(new PedidoMapper(comboService, clienteRepository, ofertaMapper, transaccionRepository));
+        pedidoMapper = spy(new PedidoMapper(clienteRepository, ofertaMapper, transaccionRepository));
         pedidoService = new PedidoService(
                 pedidoRepository, pedidoValidation, pedidoConfirmation,
                 pedidoMapper, catalogoPedido, eventPublisher, tarifaEspecialRepository,

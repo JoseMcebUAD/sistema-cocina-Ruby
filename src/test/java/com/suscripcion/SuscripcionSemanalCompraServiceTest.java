@@ -5,7 +5,7 @@ import com.cocinarubi.DBConstants.EstadoSuscripcion;
 import com.cocinarubi.DBConstants.Estatus;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.cocinarubi.dao.ClienteCuentaWebRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
 import com.cocinarubi.domain.entity.PaqueteTemplate;
@@ -72,7 +72,7 @@ public class SuscripcionSemanalCompraServiceTest {
                 .comidas(new ArrayList<>())
                 .build();
         template.addComida(PaqueteTemplateComida.builder()
-                .tipoProducto(TipoLineaCombo.COMIDA)
+                .tipoProducto(CategoriaProducto.COMIDA)
                 .idProducto(1)
                 .cantidad(1)
                 .build());
@@ -111,7 +111,7 @@ public class SuscripcionSemanalCompraServiceTest {
     public void comprarPaquete_snapshotCompleto() {
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
-                Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa")));
+                Map.of(CategoriaProducto.COMIDA, Map.of(1, "Milanesa")));
         when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> {
             SuscripcionSemanal s = inv.getArgument(0);
             s.setIdSuscripcionSemanal(42);
@@ -191,7 +191,7 @@ public class SuscripcionSemanalCompraServiceTest {
         ArgumentCaptor<SuscripcionSemanal> captor = ArgumentCaptor.forClass(SuscripcionSemanal.class);
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
-                Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa original")));
+                Map.of(CategoriaProducto.COMIDA, Map.of(1, "Milanesa original")));
         stubSaveConId();
 
         suscripcionSemanalService.comprarPaquete(dtoCompra());
@@ -251,7 +251,7 @@ public class SuscripcionSemanalCompraServiceTest {
     public void comprarPaquete_responseExponeSnapshot() {
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
-                Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa")));
+                Map.of(CategoriaProducto.COMIDA, Map.of(1, "Milanesa")));
         when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> {
             SuscripcionSemanal s = inv.getArgument(0);
             s.setIdSuscripcionSemanal(42);

@@ -11,13 +11,13 @@ public class OfertaLineaMenuDTO {
     private int cantidad;
     private String descripcion;
     /**
-     * Tipo de producto que acepta este slot: "COMIDA", "BASICO", "COMBO", "PRODUCTO_COCINA".
+     * Tipo de producto que acepta este slot: "COMIDA", "BASICO", "PRODUCTO_COCINA".
      * El frontend lo usa para filtrar el catálogo en el modal de selección.
      */
     private String tipoEntidad;
     /**
      * ID del producto específico cuando el modo es ESPECIFICO o POR_CATEGORIA.
-     * Null para modos generales (BASICO_GENERAL, COMBO_GENERAL, etc.).
+     * Null para modos generales (BASICO_GENERAL, PRODUCTO_GENERAL, etc.).
      * El frontend lo usa para pre-filtrar el listado a un único candidato o a una categoría.
      */
     private Integer idReferencia;

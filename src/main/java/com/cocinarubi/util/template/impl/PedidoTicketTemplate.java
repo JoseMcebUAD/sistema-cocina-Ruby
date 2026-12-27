@@ -10,7 +10,8 @@ import com.cocinarubi.DBConstants.TipoDescuento;
 import com.cocinarubi.presentation.dto.response.BasicoPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComidaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.DesayunoPedidoResponseDTO;
-import com.cocinarubi.presentation.dto.response.ComboPedidoResponseDTO;
+import com.cocinarubi.presentation.dto.response.OfertaPedidoLineaResponseDTO;
+import com.cocinarubi.presentation.dto.response.OfertaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoDomicilioCocinaResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoDomicilioResponseDTO;
 import com.cocinarubi.presentation.dto.response.ProductoCocinaPedidoResponseDTO;
@@ -83,7 +84,9 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         renderDesayunos(escpos, data.getDesayunos());
         renderBasicos(escpos, data.getBasicos());
         renderProductosCocina(escpos, data.getProductosCocina());
-        renderCombos(escpos, data.getCombos());
+
+        // Ofertas aplicadas al pedido (nombre, productos consumidos y ahorro)
+        renderOfertas(escpos, data.getOfertasAplicadas());
 
         // Nota libre del operador (comentario del pedido)
         renderComentario(escpos, data.getComentario());
@@ -162,24 +165,6 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         }
     }
 
-    // Renderiza cada combo como un bloque tipo comida: encabezado "COMBO <descripcion>",
-    // sublíneas "  - producto" por cada producto incluido, y precio (unitario × cantidad) alineado a la derecha.
-    private void renderCombos(EscPos escpos, List<ComboPedidoResponseDTO> combos) throws IOException {
-        if (combos == null || combos.isEmpty()) return;
-        for (ComboPedidoResponseDTO p : combos) {
-            BigDecimal precioEfectivo = p.isDescuento() ? p.getPrecioDescuento() : p.getPrecioUnitario();
-            String precio = FORMATO_PRECIO.format(
-                    precioEfectivo.multiply(java.math.BigDecimal.valueOf(p.getCantidad())));
-            for (String linea : formatter.formatComboBlock(p, precio, anchoEfectivo)) {
-                if (linea.isEmpty()) escpos.feed(1);
-                else escpos.writeLF(subtitleStyle, linea);
-            }
-            for (String linea : formatter.formatearNota(p.getNota(), anchoEfectivo)) {
-                escpos.writeLF(subtitleStyle, linea);
-            }
-        }
-    }
-
     // Domicilio WEB: ruta, tarifa base, tarifas especiales (una fila c/u) y dirección
     private void renderDomicilio(EscPos escpos, PedidoDomicilioResponseDTO domicilio,
             List<TarifaEspecialAplicadaResponseDTO> tarifasEspeciales) throws IOException {
@@ -241,6 +226,33 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         escpos.write("Pago en " + ETIQUETA_METODO_PAGO.getOrDefault(
                 data.getMetodoPagoSecundario().name(), data.getMetodoPagoSecundario().name()) + ": ")
               .writeLF(subtitleStyle, FORMATO_PRECIO.format(pagoSecundario));
+    }
+
+    private void renderOfertas(EscPos escpos, List<OfertaPedidoResponseDTO> ofertas) throws IOException {
+        if (ofertas == null || ofertas.isEmpty()) return;
+        escpos.feed(1);
+        escpos.writeLF(Constants.SEPARADOR_TICKET);
+        escpos.writeLF(subtitleStyle, "OFERTAS APLICADAS");
+
+        for (OfertaPedidoResponseDTO o : ofertas) {
+            escpos.writeLF(formatter.formatearLineaTotal(
+                    o.getNombreOferta(),
+                    FORMATO_PRECIO.format(o.getPrecioAplicado()),
+                    anchoEfectivo));
+
+            if (o.getProductos() != null) {
+                for (OfertaPedidoLineaResponseDTO ln : o.getProductos()) {
+                    escpos.writeLF("  - " + ln.getCantidadConsumida() + "x " + ln.getNombreProducto());
+                }
+            }
+
+            if (o.getAhorro() != null) {
+                escpos.writeLF(formatter.formatearLineaTotal(
+                        "  Ahorro",
+                        "-" + FORMATO_PRECIO.format(o.getAhorro()),
+                        anchoEfectivo));
+            }
+        }
     }
 
     // Nota libre del operador; se imprime al final antes del corte

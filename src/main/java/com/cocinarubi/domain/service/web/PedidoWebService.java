@@ -428,8 +428,7 @@ public class PedidoWebService extends PedidoService {
                 dto.getComidas().size() != pedido.getComidasPedido().size()
                         || dto.getDesayunos().size() != pedido.getDesayunosPedido().size()
                         || dto.getBasicos().size() != pedido.getBasicosPedido().size()
-                        || dto.getProductosCocina().size() != pedido.getProductosCocina().size()
-                        || dto.getCombos().size() != pedido.getCombosPedido().size();
+                        || dto.getProductosCocina().size() != pedido.getProductosCocina().size();
         boolean cambioDomicilio = cambioDomicilio(pedido, dto);
         if (cambioTipo || cambioLineas || cambioDomicilio) {
             throw new BusinessException(

@@ -1,6 +1,6 @@
 package com.cocinarubi.domain.entity;
 
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
@@ -35,7 +35,7 @@ public class SuscripcionSemanalComida {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "tipo_producto", nullable = false, length = 20)
-    private TipoLineaCombo tipoProducto;
+    private CategoriaProducto tipoProducto;
 
     @Column(name = "id_producto", nullable = false)
     private Integer idProducto;

@@ -17,7 +17,6 @@ import com.cocinarubi.domain.mapper.OfertaMapper;
 import com.cocinarubi.domain.mapper.PedidoMapper;
 import com.cocinarubi.domain.service.AltaDemandaService;
 import com.cocinarubi.domain.service.CatalogoPedidoService;
-import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
 import com.cocinarubi.domain.service.RutaService;
@@ -84,7 +83,6 @@ public class PedidoWebServiceTest {
     @Mock private RutaService rutaService;
     @Mock private HttpServletRequest httpRequest;
     @Mock private CodigoClienteRepository codigoClienteRepository;
-    @Mock private ComboService comboService;
     @Mock private OfertaMapper ofertaMapper;
     @Mock private MercadoPagoTransaccionRepository transaccionRepository;
     @Mock private MercadoPagoService mercadoPagoService;
@@ -104,7 +102,7 @@ public class PedidoWebServiceTest {
     @BeforeEach
     void setUp() {
         // OfertaMapper se inyecta al PedidoMapper (dependencia indirecta), no al service directamente.
-        PedidoMapper pedidoMapper = spy(new PedidoMapper(comboService, clienteRepository, ofertaMapper, transaccionRepository));
+        PedidoMapper pedidoMapper = spy(new PedidoMapper(clienteRepository, ofertaMapper, transaccionRepository));
         pedidoWebService = new PedidoWebService(
                 pedidoRepository, pedidoValidation, pedidoConfirmation, pedidoMapper,
                 catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta,

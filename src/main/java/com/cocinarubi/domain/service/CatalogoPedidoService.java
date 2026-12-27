@@ -19,8 +19,6 @@ import com.cocinarubi.domain.entity.Complemento;
 import com.cocinarubi.domain.entity.ComplementoComidaPedido;
 import com.cocinarubi.domain.entity.Desayuno;
 import com.cocinarubi.domain.entity.DesayunoPedido;
-import com.cocinarubi.domain.entity.Combo;
-import com.cocinarubi.domain.entity.ComboPedido;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.entity.PedidoCocina;
 import com.cocinarubi.domain.entity.PedidoDomicilio;
@@ -37,7 +35,6 @@ import com.cocinarubi.presentation.dto.request.ComidaPedidoDTO;
 import com.cocinarubi.presentation.dto.request.ComplementoPedidoDTO;
 import com.cocinarubi.presentation.dto.request.ComplementoSwapPedidoDTO;
 import com.cocinarubi.presentation.dto.request.DesayunoPedidoDTO;
-import com.cocinarubi.presentation.dto.request.ComboPedidoDTO;
 import com.cocinarubi.presentation.dto.request.PedidoDomicilioCocinaDTO;
 import com.cocinarubi.presentation.dto.request.PedidoDomicilioDTO;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
@@ -73,7 +70,6 @@ public class CatalogoPedidoService {
     private final ComplementoService complementoService;
     private final RutaService rutaService;
     private final RegistroClienteRepository registroClienteRepository;
-    private final ComboService comboService;
     private final CodigoClienteRepository codigoClienteRepository;
 
     public CatalogoPedidoService(ComidaService comidaService,
@@ -83,7 +79,6 @@ public class CatalogoPedidoService {
                                   ComplementoService complementoService,
                                   RutaService rutaService,
                                   RegistroClienteRepository registroClienteRepository,
-                                  ComboService comboService,
                                   CodigoClienteRepository codigoClienteRepository) {
         this.comidaService = comidaService;
         this.desayunoService = desayunoService;
@@ -92,7 +87,6 @@ public class CatalogoPedidoService {
         this.complementoService = complementoService;
         this.rutaService = rutaService;
         this.registroClienteRepository = registroClienteRepository;
-        this.comboService = comboService;
         this.codigoClienteRepository = codigoClienteRepository;
     }
 
@@ -427,46 +421,6 @@ public class CatalogoPedidoService {
         }
     }
 
-    /**
-     * Agrega líneas de Combo (promoción) al pedido. Valida que cada combo exista
-     * y esté DISPONIBLE — un combo NO_DISPONIBLE/AGOTADO no puede venderse.
-     */
-    public void agregarCombos(Pedido pedido, List<ComboPedidoDTO> lineas, PedidoCreadoDesde canal) {
-        for (ComboPedidoDTO linea : lineas) {
-            Combo combo = comboService.findEntityById(linea.getIdCombo());
-            if (combo.getEstatus() != Estatus.DISPONIBLE) {
-                throw new BusinessException(
-                        "El combo #" + combo.getIdCombo() + " no está disponible",
-                        HttpStatus.BAD_REQUEST);
-            }
-            boolean descuento;
-            BigDecimal precioUnitario;
-            BigDecimal precioDescuento;
-
-            if (canal == PedidoCreadoDesde.WEB) {
-                precioUnitario = combo.getPrecio();
-                descuento = combo.isDescuentoActivo() && combo.getPrecioDescuento() != null;
-                precioDescuento = descuento ? combo.getPrecioDescuento() : null;
-            } else {
-                precioUnitario = linea.getPrecioUnitario();
-                descuento = linea.isDescuento();
-                precioDescuento = linea.getPrecioDescuento();
-                if (descuento) {
-                    validarPrecioDescuento(precioDescuento, precioUnitario, "combo");
-                }
-            }
-
-            pedido.addComboPedido(ComboPedido.builder()
-                    .combo(combo)
-                    .precioUnitario(precioUnitario)
-                    .descuento(descuento)
-                    .precioDescuento(precioDescuento)
-                    .cantidad(linea.getCantidad())
-                    .nota(normalizarNota(linea.getNota()))
-                    .build());
-        }
-    }
-
     /** Valida que precioDescuento sea válido cuando descuento=true en canal COCINA. */
     private void validarPrecioDescuento(BigDecimal precioDescuento, BigDecimal precioUnitario, String tipo) {
         if (precioDescuento == null || precioDescuento.compareTo(BigDecimal.ZERO) <= 0) {
@@ -547,10 +501,6 @@ public class CatalogoPedidoService {
         for (ProductoCocinaPedido pcp : pedido.getProductosCocina()) {
             BigDecimal precioProducto = pcp.isDescuento() ? pcp.getPrecioDescuento() : pcp.getPrecioUnitario();
             total = total.add(precioProducto.multiply(BigDecimal.valueOf(pcp.getCantidad())));
-        }
-        for (ComboPedido cp : pedido.getCombosPedido()) {
-            BigDecimal precioCombo = cp.isDescuento() ? cp.getPrecioDescuento() : cp.getPrecioUnitario();
-            total = total.add(precioCombo.multiply(BigDecimal.valueOf(cp.getCantidad())));
         }
         if (pedido.getPedidoDomicilio() != null) {
             // Usa el snapshot de tarifa guardado en PedidoDomicilio: refleja la tarifaEspecial
