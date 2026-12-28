@@ -91,12 +91,18 @@ public class OfertaMapper {
         dto.setPrecioAplicado(op.getPrecioAplicado());
         dto.setAhorro(op.getAhorro());
         List<OfertaPedidoLineaResponseDTO> productos = op.getLineas().stream()
-                .map(l -> new OfertaPedidoLineaResponseDTO(
-                        l.getTipoEntidad(),
-                        l.getIdProductoCatalogo(),
-                        l.getNombreProducto(),
-                        l.getCantidadConsumida(),
-                        l.getPrecioNormalConsumido()))
+                .map(l -> {
+                    OfertaPedidoLineaResponseDTO lineaDto = new OfertaPedidoLineaResponseDTO(
+                            l.getTipoEntidad(),
+                            l.getIdProductoCatalogo(),
+                            l.getNombreProducto(),
+                            l.getCantidadConsumida(),
+                            l.getPrecioNormalConsumido());
+                    // idLineaPedido: necesario para que el ticket evite re-imprimir
+                    // la comida/básico/producto ya listado dentro del bloque de oferta.
+                    lineaDto.setIdLineaPedido(l.getIdLineaPedido());
+                    return lineaDto;
+                })
                 .collect(Collectors.toList());
         dto.setProductos(productos);
         return dto;
