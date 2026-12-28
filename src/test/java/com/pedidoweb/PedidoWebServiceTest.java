@@ -616,11 +616,17 @@ public class PedidoWebServiceTest {
         lenient().when(pedidoOferta.detectar(any(), any())).thenReturn(List.of());
         lenient().when(pedidoOferta.sumarAhorros(any())).thenReturn(BigDecimal.ZERO);
         lenient().when(tarifaEspecialRepository.findByIsActiveTrue()).thenReturn(List.of());
-        // saveAndFlush y guardar devuelven el mismo pedido que reciben: así el captor
-        // de ArgumentCaptor recoge la instancia tal como la construyó el service, y la
-        // respuesta mapeada reutiliza la misma referencia.
+        // saveAndFlush simula la asignación de ID que en producción hace
+        // GenerationType.IDENTITY: sin un id no-null, el mapper falla al desreferenciar
+        // getIdPedido() aguas abajo (p. ej. al construir el PedidoResponseDTO).
         lenient().when(pedidoRepository.saveAndFlush(any(Pedido.class)))
-                .thenAnswer(inv -> inv.getArgument(0));
+                .thenAnswer(inv -> {
+                    Pedido p = inv.getArgument(0);
+                    if (p.getIdPedido() == null) {
+                        p.setIdPedido(ID_PEDIDO);
+                    }
+                    return p;
+                });
         lenient().when(pedidoOferta.guardar(any(), any()))
                 .thenAnswer(inv -> inv.getArgument(0));
         lenient().when(transaccionRepository
