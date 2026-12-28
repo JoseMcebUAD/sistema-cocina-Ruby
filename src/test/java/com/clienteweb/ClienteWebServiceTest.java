@@ -103,8 +103,6 @@ public class ClienteWebServiceTest {
     void ultimosPedidos_invitado_usaQueryDeDispositivo() {
         // El servicio aplica cap a MAX_SIZE_ANONIMO=5; PAGEABLE tiene size 10 → llega size 5
         Pageable pageableAnonimo = PageRequest.of(0, 5);
-        when(pedidoRepository.findIdUsuarioWebByUuidCliente(eq(UUID_CLIENTE), any()))
-                .thenReturn(Collections.emptyList());
         when(pedidoRepository.findPorUuidClientePaginado(UUID_CLIENTE, pageableAnonimo))
                 .thenReturn(paginaVacia());
 
