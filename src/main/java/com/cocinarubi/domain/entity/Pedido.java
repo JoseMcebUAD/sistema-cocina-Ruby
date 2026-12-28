@@ -93,6 +93,13 @@ public class Pedido {
     @Column(name = "uuid_cliente", length = 45)
     private String uuidCliente;
 
+    // Snapshot del nombre del cliente al momento del alta/edición. Para COCINA pick-up/mostrador
+    // también vive en PedidoCocina.nombreCliente y para COCINA domicilio en RegistroCliente;
+    // para WEB es la única copia inmutable (Cliente.nombre no sirve: es un cache por dispositivo
+    // que se sobrescribe con cada pedido nuevo del mismo uuid).
+    @Column(name = "nombre_cliente", length = 255)
+    private String nombreCliente;
+
     @Column(name = "impreso")
     private boolean impreso;
 

@@ -138,6 +138,13 @@ public class PedidoService {
         existente.setPedidoCreadoDesde(dto.getPedidoCreadoDesde());
         existente.setPagoClientePrincipal(dto.getPagoClientePrincipal());
         existente.setUuidCliente(dto.getUuidCliente());
+        // Si el DTO no trae nombre (o viene en blanco) se preserva el snapshot persistido:
+        // sobrescribir con null reintroducía el bug de V78 — el mapper caería al fallback
+        // de Cliente.nombre y el pedido perdería su identidad congelada.
+        String nombreNormalizado = normalizarNombreCliente(dto.getNombreCliente());
+        if (nombreNormalizado != null) {
+            existente.setNombreCliente(nombreNormalizado);
+        }
         existente.setComentario(dto.getComentario());
 
         // Limpiar todas las líneas para re-construir desde el DTO
@@ -250,6 +257,17 @@ public class PedidoService {
                 PedidoCreadoDesde.WEB, inicioDia, finDia);
     }
 
+    /**
+     * Trim + colapso de blank a null para el nombre del cliente antes de persistirlo.
+     * Evita que la UI muestre strings vacíos o con solo espacios como si fueran nombres,
+     * y le permite al mapper confiar en que "no null" significa "hay nombre real".
+     */
+    private static String normalizarNombreCliente(String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     private Pedido construirPedido(PedidoRequestDTO dto) {
         LocalDateTime ahora = LocalDateTime.now(Constants.ZONA_MERIDA);
         // Para MP la ventana queda null hasta que el webhook approved la active;
@@ -264,6 +282,7 @@ public class PedidoService {
                 .pedidoCreadoDesde(dto.getPedidoCreadoDesde())
                 .pagoClientePrincipal(dto.getPagoClientePrincipal())
                 .uuidCliente(dto.getUuidCliente())
+                .nombreCliente(normalizarNombreCliente(dto.getNombreCliente()))
                 .fechaExpedicionPedido(ahora)
                 .fechaInicioVentana(inicioVentana)
                 .impreso(false)

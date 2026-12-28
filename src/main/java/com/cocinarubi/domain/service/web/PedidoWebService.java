@@ -169,7 +169,6 @@ public class PedidoWebService extends PedidoService {
         String uuidAutenticado = verificarTokenWeb(dto);
         // Evita que el cliente cree pedidos a nombre de otro cliente enviando uuidCliente en el body
         dto.setUuidCliente(uuidAutenticado);
-        sincronizarNombreCliente(dto);
         verificarHorarioModalidad(dto);
         verificarRutaGeneral(dto);
         verificarUbicacionDomicilio(dto);
@@ -184,7 +183,6 @@ public class PedidoWebService extends PedidoService {
         verificarOwnership(id, uuidAutenticado);
         // Evita que el cliente cambie el uuidCliente del pedido desde el body
         dto.setUuidCliente(uuidAutenticado);
-        sincronizarNombreCliente(dto);
         verificarMetodoPagoInmutable(id, dto);
         verificarVentanaEdicion(id);
         // HU34: una vez confirmado el pago MP solo se puede tocar el comentario.
@@ -216,13 +214,6 @@ public class PedidoWebService extends PedidoService {
             resultado.setNuevoInitPointMP(pref.getInitPoint());
         }
         return resultado;
-    }
-
-    private void sincronizarNombreCliente(PedidoRequestDTO dto) {
-        String nombre = dto.getNombreCliente();
-        if (nombre == null || nombre.isBlank()) return;
-        clienteRepository.findByUuidCliente(dto.getUuidCliente())
-                .ifPresent(c -> c.setNombre(nombre));
     }
 
     /**

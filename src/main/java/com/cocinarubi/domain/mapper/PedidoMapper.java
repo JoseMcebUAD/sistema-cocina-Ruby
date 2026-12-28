@@ -69,14 +69,23 @@ public class PedidoMapper {
 
     /**
      * Resuelve el nombre del cliente con la misma precedencia que la vista {@code vista_resumen_pedido}:
-     * {@code COALESCE(pedido_cocina.nombre_cliente, registro_cliente.nombre, cliente.nombre)}.
+     * {@code COALESCE(pedido.nombre_cliente, pedido_cocina.nombre_cliente, registro_cliente.nombre, cliente.nombre)}.
      *
-     * <p>Los dos primeros ya viven en las entidades del pedido; el tercero (cliente WEB) solo se
-     * alcanza por {@code uuidCliente}, porque {@link PedidoDomicilio} no modela una relación con
-     * {@code Cliente}. {@code nombresPorUuid} permite pasar esos nombres precargados en lote al
-     * mapear una página; si llega vacío se consulta el uuid suelto, que es el caso de un pedido solo.
+     * <p>El primer término es el snapshot inmutable que se guarda en el propio pedido (V78): lo tienen los
+     * pedidos WEB desde que se eliminó la escritura a {@code cliente.nombre}, y en adelante también los
+     * COCINA. Los dos siguientes son los snapshots que ya existían para los pedidos COCINA; el último
+     * es un fallback para filas sin backfill (p. ej. pedidos web previos a V78 si el backfill no llegó).
+     *
+     * <p>{@code nombresPorUuid} permite pasar los nombres de {@code cliente} precargados en lote al mapear
+     * una página; si llega vacío se consulta el uuid suelto, que es el caso de un pedido solo.
      */
     private String resolverNombreCliente(Pedido pedido, Map<String, String> nombresPorUuid) {
+        // V78: snapshot inmutable; defensa en profundidad — isBlank evita devolver
+        // strings vacíos si algún registro histórico quedó con "" tras un backfill
+        // o un trim no normalizado en entradas anteriores a `normalizarNombreCliente`.
+        if (pedido.getNombreCliente() != null && !pedido.getNombreCliente().isBlank()) {
+            return pedido.getNombreCliente();
+        }
         if (pedido.getPedidoCocina() != null && pedido.getPedidoCocina().getNombreCliente() != null) {
             return pedido.getPedidoCocina().getNombreCliente();
         }
@@ -96,10 +105,12 @@ public class PedidoMapper {
      * Nombres de cliente de varios pedidos en una sola consulta, para mapear una página sin N+1.
      *
      * <p>Solo pide los uuid que van a necesitar la tabla {@code cliente}: los pedidos que ya traen
-     * el nombre en sus propias entidades (los de cocina) no tocan la consulta.
+     * el nombre en su propio snapshot (p.nombre_cliente o pedido_cocina.nombre_cliente) no tocan
+     * la consulta.
      */
     public Map<String, String> precargarNombresCliente(List<Pedido> pedidos) {
         Set<String> uuids = pedidos.stream()
+                .filter(p -> p.getNombreCliente() == null || p.getNombreCliente().isBlank())
                 .filter(p -> p.getPedidoCocina() == null || p.getPedidoCocina().getNombreCliente() == null)
                 .map(Pedido::getUuidCliente)
                 .filter(Objects::nonNull)

@@ -37,6 +37,7 @@ public class PedidoRequestDTO {
     @JsonProperty("pedidoDomicilioCocina")
     private PedidoDomicilioCocinaDTO pedidoDomicilioCocina;
 
+    @Size(max = 255, message = "El nombre del cliente no puede exceder 255 caracteres")
     @JsonProperty("nombreCliente")
     private String nombreCliente;
 
