@@ -39,6 +39,8 @@ public class ClienteRequestDTO {
     @JsonProperty("nombre")
     private String nombre;
 
+    /** Tope alineado con {@code cliente.direccion_cliente}, VARCHAR(255) (CARD-152). */
+    @Size(max = 255, message = "La dirección del cliente no puede exceder 255 caracteres")
     @JsonProperty("direccionCliente")
     private String direccionCliente;
 
