@@ -243,7 +243,11 @@ public class PedidoService {
 
     @Transactional(readOnly = true)
     public List<PedidoResponseDTO> findWebSinImprimir() {
-        return pedidoRepository.findByPedidoCreadoDesdeAndImpresoFalse(PedidoCreadoDesde.WEB)
+        LocalDateTime inicioDia = LocalDate.now(Constants.ZONA_MERIDA).atStartOfDay();
+        LocalDateTime finDia = inicioDia.plusDays(1).minusNanos(1);
+        return pedidoRepository
+                .findByPedidoCreadoDesdeAndImpresoFalseAndFechaExpedicionPedidoBetween(
+                        PedidoCreadoDesde.WEB, inicioDia, finDia)
                 .stream()
                 .map(pedidoMapper::toResponseDTO)
                 .toList();

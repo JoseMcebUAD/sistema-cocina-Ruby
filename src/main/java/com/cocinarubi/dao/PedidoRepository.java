@@ -57,18 +57,26 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
     /*SOCKETS */
 
     /**
-     * Pedidos sin imprimir del canal indicado que ya pasaron la ventana de prórroga.
-     * Filtra {@code confirmadoCocinaEn IS NOT NULL} para que los pedidos WEB todavía
-     * editables (dentro de los 3 min) no aparezcan en el dashboard de cocina.
+     * Pedidos sin imprimir del canal indicado que ya pasaron la ventana de prórroga,
+     * acotados al rango de fecha dado. Filtra {@code confirmadoCocinaEn IS NOT NULL}
+     * para que los pedidos WEB todavía editables (dentro de los 3 min) no aparezcan
+     * en el dashboard de cocina.
+     *
+     * <p>El rango se exige para alinear la lista con {@code count…Between}: sin él, el
+     * snapshot del topic STOMP arrastraba pedidos sin imprimir de días anteriores y la
+     * UI mostraba un total distinto al del badge.</p>
      */
     @Query("""
             SELECT p FROM Pedido p
             WHERE p.pedidoCreadoDesde = :creadoDesde
               AND p.impreso = false
               AND p.confirmadoCocinaEn IS NOT NULL
+              AND p.fechaExpedicionPedido BETWEEN :desde AND :hasta
             """)
-    List<Pedido> findByPedidoCreadoDesdeAndImpresoFalse(
-            @Param("creadoDesde") PedidoCreadoDesde pedidoCreadoDesde);
+    List<Pedido> findByPedidoCreadoDesdeAndImpresoFalseAndFechaExpedicionPedidoBetween(
+            @Param("creadoDesde") PedidoCreadoDesde pedidoCreadoDesde,
+            @Param("desde") LocalDateTime desde,
+            @Param("hasta") LocalDateTime hasta);
 
     /**
      * Pedidos WEB que siguen dentro de la ventana de prórroga pero cuyo límite ya expiró.
