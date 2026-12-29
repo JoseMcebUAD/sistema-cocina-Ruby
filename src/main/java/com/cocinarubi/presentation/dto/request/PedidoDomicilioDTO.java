@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 
@@ -14,7 +15,18 @@ public class PedidoDomicilioDTO {
     @JsonProperty("idRuta")
     private Integer idRuta;
 
+    /**
+     * Tope alineado con el ancho de {@code pedido_domicilio.direccion}, VARCHAR(255).
+     *
+     * <p>MySQL corre en {@code STRICT_TRANS_TABLES}: no trunca, lanza. Sin este
+     * {@code @Size} una dirección más larga hacía fallar el alta con un 500 al
+     * confirmar el pedido, después de que el cliente llenara todo el formulario
+     * (CARD-152). El tope de web no alcanzaba: mobile y cualquier llamada directa
+     * al API provocaban el mismo 500. Si se amplía la columna, hay que mover este
+     * número con ella.</p>
+     */
     @NotBlank(message = "La dirección de entrega no puede estar vacía")
+    @Size(max = 255, message = "La dirección de entrega no puede exceder 255 caracteres")
     @JsonProperty("direccion")
     private String direccion;
 
