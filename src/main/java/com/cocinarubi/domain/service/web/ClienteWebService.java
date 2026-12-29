@@ -368,6 +368,17 @@ public class ClienteWebService implements IClienteWebService {
         // PedidoRepository: bulk UPDATE @Transactional propio; no toca los ya reclamados por otra cuenta
         pedidoRepository.asociarPedidosAUsuarioWeb(uuid, cuenta.getIdCuentaClienteWeb());
 
+        // Registra el teléfono que el cliente cargó en el formulario de login (CA6).
+        //
+        // Solo se escribe si vino con algo: `blancoANulo` deja null el campo vacío que
+        // manda el front cuando no se completó, y en ese caso no se pisa el que la
+        // cuenta ya tenía. Un login no es forma de borrar un dato de contacto.
+        String telefonoNuevo = blancoANulo(dto.getTelefono());
+        if (telefonoNuevo != null && !telefonoNuevo.equals(cuenta.getTelefono())) {
+            cuenta.setTelefono(telefonoNuevo);
+            cuentaClienteWebRepository.save(cuenta);
+        }
+
         // El snapshot viaja en la respuesta del login para que el front restaure
         // contacto y carrito al entrar desde otro dispositivo (CA4).
         return new LoginWebResult(aResponseDTO(cuenta), tokenPlano);
