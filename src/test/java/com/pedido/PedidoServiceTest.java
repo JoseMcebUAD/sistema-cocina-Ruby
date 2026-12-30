@@ -37,6 +37,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -310,6 +311,59 @@ public class PedidoServiceTest {
         verify(catalogoPedido).handleTipoPedido(any(Pedido.class), any(PedidoRequestDTO.class));
         verify(pedidoRepository).saveAndFlush(any(Pedido.class));
         System.out.println("[OK] save guardó pedido MOSTRADOR: id=" + result.getIdPedido());
+    }
+
+    @Test
+    @DisplayName("save - la cobertura de la suscripcion se resta del precio final")
+    void save_coberturaSuscripcion_seRestaDelTotal() {
+        // El enganche aritmetico, que es justo lo que la suite no cubria: los
+        // tests de PedidoSuscripcionService verifican a cuanto asciende la
+        // cobertura, pero aqui se comprueba que ese monto efectivamente baje el
+        // precio que se cobra. Era el bug de origen de CARD-159 — la cobertura
+        // se calculaba y el pedido se guardaba con el precio bruto.
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(180));
+        when(pedidoOferta.sumarAhorros(any())).thenReturn(BigDecimal.ZERO);
+        when(pedidoSuscripcion.sumarCobertura(any())).thenReturn(BigDecimal.valueOf(60));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenReturn(PEDIDO_PREPARED);
+
+        pedidoService.save(crearDtoWebDomicilio());
+
+        ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
+        verify(pedidoRepository).saveAndFlush(captor.capture());
+        assertEquals(0, BigDecimal.valueOf(120).compareTo(captor.getValue().getPrecioFinalOrden()),
+                "180 de lineas menos 60 que cubre la suscripcion deben dar 120");
+    }
+
+    @Test
+    @DisplayName("save - el consumo se persiste despues del flush, con las lineas ya con id")
+    void save_consumoSePersisteEnFaseDos() {
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(180));
+        when(pedidoOferta.sumarAhorros(any())).thenReturn(BigDecimal.ZERO);
+        when(pedidoSuscripcion.sumarCobertura(any())).thenReturn(BigDecimal.valueOf(60));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenReturn(PEDIDO_PREPARED);
+
+        pedidoService.save(crearDtoWebDomicilio());
+
+        // Si guardar() corriera antes del saveAndFlush, las filas apuntarian a
+        // lineas sin id. El orden importa y por eso se verifica explicitamente.
+        InOrder orden = inOrder(pedidoRepository, pedidoSuscripcion);
+        orden.verify(pedidoRepository).saveAndFlush(any(Pedido.class));
+        orden.verify(pedidoSuscripcion).guardar(any(), any());
+    }
+
+    @Test
+    @DisplayName("save - sin suscripcion el precio final no se toca")
+    void save_sinSuscripcion_precioIntacto() {
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(180));
+        when(pedidoOferta.sumarAhorros(any())).thenReturn(BigDecimal.ZERO);
+        when(pedidoSuscripcion.sumarCobertura(any())).thenReturn(BigDecimal.ZERO);
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenReturn(PEDIDO_PREPARED);
+
+        pedidoService.save(crearDtoWebDomicilio());
+
+        ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
+        verify(pedidoRepository).saveAndFlush(captor.capture());
+        assertEquals(0, BigDecimal.valueOf(180).compareTo(captor.getValue().getPrecioFinalOrden()));
     }
 
     @Test
