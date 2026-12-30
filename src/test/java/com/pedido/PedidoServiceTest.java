@@ -29,6 +29,7 @@ import com.cocinarubi.presentation.strategy.strategyImplementation.PedidoConfirm
 import com.cocinarubi.presentation.strategy.strategyImplementation.PedidoValidationImp;
 import com.cocinarubi.domain.mapper.OfertaMapper;
 import com.cocinarubi.domain.service.PedidoOfertaService;
+import com.cocinarubi.domain.service.PedidoSuscripcionService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 
 import java.util.Set;
@@ -65,6 +66,7 @@ public class PedidoServiceTest {
     @Mock private OfertaMapper ofertaMapper;
     @Mock private MercadoPagoTransaccionRepository transaccionRepository;
     @Mock private PedidoOfertaService pedidoOferta;
+    @Mock private PedidoSuscripcionService pedidoSuscripcion;
 
     private PedidoMapper pedidoMapper;
     private PedidoService pedidoService;
@@ -75,8 +77,13 @@ public class PedidoServiceTest {
         pedidoService = new PedidoService(
                 pedidoRepository, pedidoValidation, pedidoConfirmation,
                 pedidoMapper, catalogoPedido, eventPublisher, tarifaEspecialRepository,
-                pedidoOferta);
+                pedidoOferta, pedidoSuscripcion);
         lenient().when(pedidoOferta.detectar(any(), any())).thenReturn(List.of());
+        // Sin suscripción es el caso por defecto de estos tests: cobertura vacía y
+        // cero pesos descontados, para que el total siga siendo el de las líneas.
+        lenient().when(pedidoSuscripcion.detectar(any())).thenReturn(List.of());
+        lenient().when(pedidoSuscripcion.detectar(any(), anyInt())).thenReturn(List.of());
+        lenient().when(pedidoSuscripcion.sumarCobertura(any())).thenReturn(BigDecimal.ZERO);
         lenient().when(pedidoOferta.extraerComidasConsumidas(any())).thenReturn(Set.of());
         lenient().when(pedidoOferta.sumarAhorros(any())).thenReturn(BigDecimal.ZERO);
         lenient().when(pedidoOferta.guardar(any(), any())).thenAnswer(inv -> inv.getArgument(0));

@@ -9,6 +9,7 @@ import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.entity.PedidoTarifaEspecial;
 import com.cocinarubi.domain.entity.TarifaEspecial;
 import com.cocinarubi.domain.mapper.PedidoMapper;
+import com.cocinarubi.domain.model.ConsumoSuscripcionAplicacion;
 import com.cocinarubi.domain.model.OfertaAplicacion;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
@@ -50,6 +51,7 @@ public class PedidoService {
     private final ApplicationEventPublisher eventPublisher;
     private final TarifaEspecialRepository tarifaEspecialRepository;
     private final PedidoOfertaService pedidoOferta;
+    private final PedidoSuscripcionService pedidoSuscripcion;
 
     public PedidoService(PedidoRepository pedidoRepository,
             PedidoValidationImp pedidoValidation,
@@ -58,7 +60,8 @@ public class PedidoService {
             CatalogoPedidoService catalogoPedido,
             ApplicationEventPublisher eventPublisher,
             TarifaEspecialRepository tarifaEspecialRepository,
-            PedidoOfertaService pedidoOferta) {
+            PedidoOfertaService pedidoOferta,
+            PedidoSuscripcionService pedidoSuscripcion) {
         this.pedidoRepository = pedidoRepository;
         this.pedidoValidation = pedidoValidation;
         this.pedidoConfirmation = pedidoConfirmation;
@@ -67,6 +70,7 @@ public class PedidoService {
         this.eventPublisher = eventPublisher;
         this.tarifaEspecialRepository = tarifaEspecialRepository;
         this.pedidoOferta = pedidoOferta;
+        this.pedidoSuscripcion = pedidoSuscripcion;
     }
 
     @Transactional(readOnly = true)
@@ -96,9 +100,17 @@ public class PedidoService {
         List<OfertaAplicacion> aplicaciones = pedidoOferta.detectar(pedido, dto);
         catalogoPedido.aplicarDescuentoVolumen(pedido, pedidoOferta.extraerComidasConsumidas(aplicaciones));
 
-        // Precio base (líneas + domicilio) – ahorro de ofertas
+        // Cobertura de la suscripción semanal del cliente. Va después de las ofertas
+        // porque se calcula sobre el precio efectivo de cada línea, y antes del total
+        // porque es un descuento más, no un ajuste posterior. El cliente no la pide ni
+        // manda montos: sale de su uuid y de los precios del catálogo.
+        List<ConsumoSuscripcionAplicacion> consumos = pedidoSuscripcion.detectar(pedido);
+
+        // Precio base (líneas + domicilio) – ahorro de ofertas – cobertura de suscripción
         pedido.setPrecioFinalOrden(
-                catalogoPedido.calcularTotal(pedido).subtract(pedidoOferta.sumarAhorros(aplicaciones)));
+                catalogoPedido.calcularTotal(pedido)
+                        .subtract(pedidoOferta.sumarAhorros(aplicaciones))
+                        .subtract(pedidoSuscripcion.sumarCobertura(consumos)));
 
         // Tarifas especiales (solo en save; update preserva el snapshot)
         List<String> mensajesTarifas = aplicarTarifasActivas(pedido);
@@ -114,8 +126,12 @@ public class PedidoService {
 
         // Phase 2 — construir y asociar OfertaPedido/OfertaPedidoLinea con IDs reales
         guardado = pedidoOferta.guardar(guardado, aplicaciones);
+        // Mismo tiempo que las ofertas: las filas de consumo apuntan a las líneas, que
+        // recién tienen id después del flush de arriba.
+        pedidoSuscripcion.guardar(guardado, consumos);
 
         PedidoResponseDTO response = pedidoMapper.toResponseDTO(guardado);
+        response.setMontoCubiertoSuscripcion(pedidoSuscripcion.sumarCobertura(consumos));
         if (!mensajesTarifas.isEmpty()) {
             response.setTarifasAplicadas(mensajesTarifas);
         }
@@ -159,8 +175,16 @@ public class PedidoService {
         List<OfertaAplicacion> aplicaciones = pedidoOferta.detectar(existente, dto);
         catalogoPedido.aplicarDescuentoVolumen(existente, pedidoOferta.extraerComidasConsumidas(aplicaciones));
 
+        // La cobertura se recalcula sobre las líneas nuevas, pero excluyendo del cupo
+        // gastado lo que este mismo pedido ya tenía registrado: si contara, editar un
+        // pedido dentro de la ventana de 3 min se comería el cupo dos veces y la
+        // segunda pasada saldría sin descuento.
+        List<ConsumoSuscripcionAplicacion> consumos =
+                pedidoSuscripcion.detectar(existente, id);
+
         BigDecimal total = catalogoPedido.calcularTotal(existente)
-                .subtract(pedidoOferta.sumarAhorros(aplicaciones));
+                .subtract(pedidoOferta.sumarAhorros(aplicaciones))
+                .subtract(pedidoSuscripcion.sumarCobertura(consumos));
 
         // Las tarifas especiales se preservan como snapshot inmutable del momento del alta
         BigDecimal sumaTarifas = existente.getTarifasEspeciales().stream()
@@ -176,8 +200,11 @@ public class PedidoService {
 
         // Phase 2
         guardado = pedidoOferta.guardar(guardado, aplicaciones);
+        pedidoSuscripcion.guardar(guardado, consumos);
 
-        return pedidoMapper.toResponseDTO(guardado);
+        PedidoResponseDTO response = pedidoMapper.toResponseDTO(guardado);
+        response.setMontoCubiertoSuscripcion(pedidoSuscripcion.sumarCobertura(consumos));
+        return response;
     }
 
     /**

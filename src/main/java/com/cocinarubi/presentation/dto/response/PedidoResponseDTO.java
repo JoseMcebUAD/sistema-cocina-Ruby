@@ -79,6 +79,18 @@ public class PedidoResponseDTO {
      */
     private LocalDateTime fechaInicioVentana;
     private String comentario;
+
+    /**
+     * Cuánto le descontó la suscripción semanal a este pedido. Lo setean
+     * {@code PedidoService.save/update} tras el mapeo, igual que
+     * {@code tarifasAplicadas}: el mapper no lo resuelve porque tendría que leer
+     * {@code suscripcion_consumo} en cada pedido listado.
+     *
+     * <p>Viaja para que la confirmación y el ticket puedan decir «tu suscripción
+     * cubrió $X» con el número real que se aplicó al cobro, no con el de la
+     * simulación previa del carrito. Es cero cuando no hubo cobertura.</p>
+     */
+    private BigDecimal montoCubiertoSuscripcion;
     private List<ComidaPedidoResponseDTO> comidas;
     private List<DesayunoPedidoResponseDTO> desayunos;
     private List<BasicoPedidoResponseDTO> basicos;
@@ -221,4 +233,7 @@ public class PedidoResponseDTO {
 
     public List<OfertaPedidoResponseDTO> getOfertasAplicadas() { return ofertasAplicadas; }
     public void setOfertasAplicadas(List<OfertaPedidoResponseDTO> ofertasAplicadas) { this.ofertasAplicadas = ofertasAplicadas; }
+
+    public BigDecimal getMontoCubiertoSuscripcion() { return montoCubiertoSuscripcion; }
+    public void setMontoCubiertoSuscripcion(BigDecimal montoCubiertoSuscripcion) { this.montoCubiertoSuscripcion = montoCubiertoSuscripcion; }
 }
