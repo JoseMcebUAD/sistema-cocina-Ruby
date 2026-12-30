@@ -172,8 +172,10 @@ public class ClienteWebService implements IClienteWebService {
     /**
      * Historial paginado del cliente. Si el dispositivo tiene una sesión de cuenta ABIERTA,
      * delega a la consulta combinada que incluye todos los dispositivos de la cuenta; si no,
-     * usa solo el uuid y limita el size a MAX_SIZE_ANONIMO —aunque pidan ?size=100— para que
-     * la restricción no se pueda bypassear llamando al endpoint directamente.
+     * usa solo el uuid y limita el resultado a MAX_SIZE_ANONIMO pedidos totales: se capa
+     * {@code size} aunque pidan {@code ?size=100} y se devuelve página vacía para cualquier
+     * {@code page > 0}, para que la restricción "últimos 5" no se pueda bypassear paginando
+     * ni llamando al endpoint directamente.
      *
      * <p>La sesión se lee de {@code cliente.idCuentaClienteWeb}. Antes se deducía del primer
      * pedido con {@code idUsuarioWeb} no nulo, y como ese sello no se borra nunca, un
@@ -190,10 +192,15 @@ public class ClienteWebService implements IClienteWebService {
         if (idCuentaActiva != null) {
             return ultimosPedidosCuenta(uuidCliente, idCuentaActiva, pageable);
         }
-        // Dispositivo anónimo: cap silencioso a MAX_SIZE_ANONIMO
+        // Dispositivo anónimo: cap total a MAX_SIZE_ANONIMO. Cualquier page > 0 devuelve
+        // una página vacía con last=true para que el cliente deje de paginar; el frontend
+        // ya oculta "Ver más" para anónimos, esto cierra el bypass vía API directa.
         Pageable pageableAnonimo = PageRequest.of(
                 pageable.getPageNumber(),
                 Math.min(pageable.getPageSize(), MAX_SIZE_ANONIMO));
+        if (pageableAnonimo.getPageNumber() > 0) {
+            return Page.empty(pageableAnonimo);
+        }
         return pedidoRepository
                 .findPorUuidClientePaginado(uuidCliente, pageableAnonimo)
                 .map(pedidoMapper::toResponseDTO);
