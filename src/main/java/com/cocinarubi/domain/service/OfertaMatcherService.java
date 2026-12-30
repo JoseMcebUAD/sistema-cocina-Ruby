@@ -115,7 +115,10 @@ public class OfertaMatcherService {
             validarOfertaMatch(oferta, consumidas);
 
             BigDecimal ahorro = sumaNormal.subtract(oferta.getPrecioOferta());
-            aplicaciones.add(new OfertaAplicacion(oferta, oferta.getPrecioOferta(), ahorro, consumidas));
+            // La nota viaja en el DTO de la oferta, no en sus líneas: el cliente
+            // comenta el combo completo desde un único campo del modal.
+            aplicaciones.add(new OfertaAplicacion(
+                    oferta, oferta.getPrecioOferta(), ahorro, consumidas, dto.getNota()));
             pool.removeAll(consumidas);
         }
         return aplicaciones;

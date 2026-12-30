@@ -90,6 +90,7 @@ public class OfertaMapper {
         }
         dto.setPrecioAplicado(op.getPrecioAplicado());
         dto.setAhorro(op.getAhorro());
+        dto.setNota(op.getNota());
         List<OfertaPedidoLineaResponseDTO> productos = op.getLineas().stream()
                 .map(l -> {
                     OfertaPedidoLineaResponseDTO lineaDto = new OfertaPedidoLineaResponseDTO(

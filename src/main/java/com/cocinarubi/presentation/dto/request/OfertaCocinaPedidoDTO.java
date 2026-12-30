@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +27,19 @@ public class OfertaCocinaPedidoDTO {
     @JsonProperty("lineas")
     private List<LineaCocinaPedidoDTO> lineas = new ArrayList<>();
 
+    /**
+     * Indicación del cliente para la oferta completa («sin cebolla»). Opcional:
+     * la app de cocina no lo manda y el cliente que no escribe nada tampoco, así
+     * que llega {@code null} y la oferta se guarda igual que antes.
+     *
+     * <p>Es el único campo que el modal de un combo deja personalizar, y hasta
+     * la corrección del bug #156 el carrito web lo descartaba antes de armar el
+     * payload.</p>
+     */
+    @Size(max = 150, message = "La nota de la oferta no puede exceder 150 caracteres")
+    @JsonProperty("nota")
+    private String nota;
+
     public OfertaCocinaPedidoDTO() {}
 
     public Integer getIdOferta() { return idOferta; }
@@ -35,4 +49,7 @@ public class OfertaCocinaPedidoDTO {
     public void setLineas(List<LineaCocinaPedidoDTO> lineas) {
         this.lineas = lineas != null ? lineas : new ArrayList<>();
     }
+
+    public String getNota() { return nota; }
+    public void setNota(String nota) { this.nota = nota; }
 }

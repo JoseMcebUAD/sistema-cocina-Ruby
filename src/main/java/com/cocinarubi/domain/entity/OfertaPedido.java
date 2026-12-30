@@ -53,6 +53,20 @@ public class OfertaPedido {
     @Column(name = "ahorro")
     private BigDecimal ahorro;
 
+    /**
+     * Indicación del cliente para esta oferta («sin cebolla»), equivalente a la
+     * {@code nota} de una línea suelta y distinta del {@code comentario} del
+     * pedido, que habla de la entrega.
+     *
+     * <p>Cuelga de la oferta y no de sus líneas porque el cliente comenta el
+     * combo completo: el modal web muestra un solo campo para todo el combo.</p>
+     *
+     * <p>{@code null} cuando no escribió nada: la app de cocina no manda el
+     * campo y las ofertas anteriores a la columna tampoco lo tienen.</p>
+     */
+    @Column(name = "nota", length = 150)
+    private String nota;
+
     @Builder.Default
     @OneToMany(mappedBy = "ofertaPedido", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<OfertaPedidoLinea> lineas = new ArrayList<>();
