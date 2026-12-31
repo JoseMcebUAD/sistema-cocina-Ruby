@@ -3,6 +3,7 @@ package com.mercadopago;
 import com.cocinarubi.Constants;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.config.MercadoPagoProperties;
+import com.cocinarubi.dao.ClienteRepository;
 import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
@@ -10,8 +11,11 @@ import com.cocinarubi.domain.entity.Cliente;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion.TipoEntidad;
 import com.cocinarubi.domain.entity.Pedido;
+import com.cocinarubi.domain.service.ErrorLogService;
 import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.MercadoPagoTransaccionPersistidor;
+import com.cocinarubi.domain.service.PedidoService;
+import com.cocinarubi.domain.service.web.CarritoCheckoutService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
@@ -60,6 +64,10 @@ class MercadoPagoServiceTest {
     @Mock private PedidoRepository pedidoRepository;
     @Mock private SuscripcionSemanalRepository suscripcionRepository;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private ClienteRepository clienteRepository;
+    @Mock private CarritoCheckoutService carritoCheckoutService;
+    @Mock private PedidoService pedidoService;
+    @Mock private ErrorLogService errorLogService;
 
     private MercadoPagoSignatureValidator signatureValidator;
     private ObjectMapper objectMapper;
@@ -72,7 +80,8 @@ class MercadoPagoServiceTest {
         service = spy(new MercadoPagoService(
                 mpProperties, signatureValidator, transaccionRepository,
                 transaccionPersistidor,
-                pedidoRepository, suscripcionRepository, eventPublisher, objectMapper));
+                pedidoRepository, suscripcionRepository, eventPublisher, objectMapper,
+                clienteRepository, carritoCheckoutService, pedidoService, errorLogService));
     }
 
     @Test

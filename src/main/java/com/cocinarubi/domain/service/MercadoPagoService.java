@@ -4,19 +4,23 @@ import com.cocinarubi.Constants;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.TipoPedido;
 import com.cocinarubi.config.MercadoPagoProperties;
+import com.cocinarubi.dao.ClienteRepository;
 import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
+import com.cocinarubi.domain.entity.Cliente;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion.TipoEntidad;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.entity.SuscripcionSemanal;
+import com.cocinarubi.domain.service.web.CarritoCheckoutService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.event.ws.TipoEventoWeb;
-import com.cocinarubi.domain.entity.Cliente;
 import com.cocinarubi.exception.BusinessException;
+import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
 import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO;
+import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import com.cocinarubi.util.MercadoPagoSignatureValidator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -33,6 +37,7 @@ import com.mercadopago.resources.payment.PaymentFeeDetail;
 import com.mercadopago.resources.preference.Preference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -74,6 +79,10 @@ public class MercadoPagoService {
     private final SuscripcionSemanalRepository suscripcionRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
+    private final ClienteRepository clienteRepository;
+    private final CarritoCheckoutService carritoCheckoutService;
+    private final PedidoService pedidoService;
+    private final ErrorLogService errorLogService;
 
     public MercadoPagoService(MercadoPagoProperties mpProperties,
                               MercadoPagoSignatureValidator signatureValidator,
@@ -82,7 +91,14 @@ public class MercadoPagoService {
                               PedidoRepository pedidoRepository,
                               SuscripcionSemanalRepository suscripcionRepository,
                               ApplicationEventPublisher eventPublisher,
-                              ObjectMapper objectMapper) {
+                              ObjectMapper objectMapper,
+                              ClienteRepository clienteRepository,
+                              CarritoCheckoutService carritoCheckoutService,
+                              // PedidoWebService extiende PedidoService; sin @Qualifier Spring no sabe cual inyectar.
+                              // Para el flujo del webhook queremos el base: PedidoWebService.save() valida
+                              // session_token via request attribute y desde webhook no hay request HTTP.
+                              @Qualifier("pedidoService") PedidoService pedidoService,
+                              ErrorLogService errorLogService) {
         this.mpProperties = mpProperties;
         this.signatureValidator = signatureValidator;
         this.transaccionRepository = transaccionRepository;
@@ -91,6 +107,10 @@ public class MercadoPagoService {
         this.suscripcionRepository = suscripcionRepository;
         this.eventPublisher = eventPublisher;
         this.objectMapper = objectMapper;
+        this.clienteRepository = clienteRepository;
+        this.carritoCheckoutService = carritoCheckoutService;
+        this.pedidoService = pedidoService;
+        this.errorLogService = errorLogService;
     }
 
     // Separado para poder mockear la creacion del cliente en tests. Visibilidad
@@ -379,7 +399,94 @@ public class MercadoPagoService {
             aplicarAprobacionPedido(entidadId);
         } else if (tipo == TipoEntidad.SUSCRIPCION) {
             aplicarAprobacionSuscripcion(entidadId);
+        } else if (tipo == TipoEntidad.CARRITO) {
+            String uuidCliente = externalReference.substring(EXTERNAL_REF_CARRITO.length());
+            aplicarAprobacionCarrito(uuidCliente);
         }
+    }
+
+    /**
+     * Crea el Pedido desde {@code cliente.carrito_activo} cuando MP aprueba el pago
+     * (MP Fase 3, Card 136).
+     *
+     * <p>Idempotencia: si {@code carrito_activo} es {@code null} significa que un
+     * webhook anterior ya creo el Pedido — salimos sin reintentar. El guard de
+     * {@code transaccionRepository.findByPaymentId} en {@link #procesarNotificacion}
+     * ya cubre el caso de reentrega del mismo {@code payment_id}; este guard adicional
+     * protege contra webhooks con payment_ids distintos sobre el mismo carrito
+     * (poco probable pero posible si MP reemite la notificacion con otro id).</p>
+     *
+     * <p>Comportamiento ante falla: si la construccion del DTO o {@link PedidoService#save}
+     * lanzan, se registra en {@code ErrorLog} y {@code carrito_activo} queda intacto para
+     * intervencion manual. MP no debe reintentar errores de negocio nuestros — el webhook
+     * responde 200 igualmente (manejado por el caller via {@code @Transactional} sin
+     * propagar). El dinero ya fue acreditado; la correccion es operacional, no tecnica.</p>
+     */
+    private void aplicarAprobacionCarrito(String uuidCliente) {
+        Cliente cliente = clienteRepository.findByUuidCliente(uuidCliente).orElse(null);
+        if (cliente == null) {
+            log.error("MercadoPago webhook CARRITO aprobado sobre cliente inexistente: uuid={}",
+                    uuidCliente);
+            return;
+        }
+        if (cliente.getCarritoActivo() == null) {
+            log.info("MercadoPago webhook CARRITO idempotente: uuid={} sin carrito activo",
+                    uuidCliente);
+            return;
+        }
+
+        PedidoRequestDTO dto;
+        try {
+            // CarritoCheckoutService: deserializa el blob JSON opaco y fuerza uuidCliente
+            // + metodoPagoPrincipal=MERCADO_PAGO + saltarConfirmacion=true
+            dto = carritoCheckoutService.construirDtoDesdeCarrito(uuidCliente, cliente.getCarritoActivo());
+        } catch (CarritoCheckoutService.CarritoInvalidoException ex) {
+            log.error("MercadoPago webhook CARRITO con carrito invalido: uuid={} msg={}",
+                    uuidCliente, ex.getMessage());
+            errorLogService.registrar("/webhook/mercadopago", "POST", ex, null);
+            return;
+        }
+
+        PedidoResponseDTO resp;
+        try {
+            // PedidoService (base): corre validaciones de negocio sin pedir request HTTP.
+            // PedidoWebService.save() no sirve aqui: valida session_token via filter attr.
+            resp = pedidoService.save(dto);
+        } catch (Exception ex) {
+            log.error("MercadoPago webhook CARRITO pedidoService.save() fallo: uuid={} msg={}",
+                    uuidCliente, ex.getMessage());
+            errorLogService.registrar("/webhook/mercadopago", "POST", ex, null);
+            return;
+        }
+
+        Pedido pedido = pedidoRepository.findById(resp.getIdPedido()).orElse(null);
+        if (pedido == null) {
+            log.error("MercadoPago webhook CARRITO: pedido {} no encontrado tras save()",
+                    resp.getIdPedido());
+            return;
+        }
+        pedido.setPagado(true);
+        pedido.setMetodoPagoPrincipal(MetodoPago.MERCADO_PAGO);
+        // HU33 equivalente para carrito: ventana de edicion arranca al aprobar pago,
+        // no al crear el pedido (que es simultaneo en este flujo pero conceptualmente post-pago).
+        pedido.setFechaInicioVentana(LocalDateTime.now(Constants.ZONA_MERIDA));
+        // monto_recibido = precio_final_orden en este flujo: la transaccion MP se persistio
+        // mas arriba en procesarNotificacion y su monto_neto ya es la fuente oficial para
+        // liquidaciones; aqui dejamos monto_recibido alineado con el cobro bruto que ve el cliente.
+        if (pedido.getMontoRecibido() == null && pedido.getPrecioFinalOrden() != null) {
+            pedido.setMontoRecibido(pedido.getPrecioFinalOrden());
+        }
+        pedidoRepository.save(pedido);
+
+        cliente.setCarritoActivo(null);
+        cliente.setCarritoUltimoIdPedido((long) resp.getIdPedido());
+        clienteRepository.save(cliente);
+
+        eventPublisher.publishEvent(
+                new PedidoWebActualizadoEvent(this, TipoEventoWeb.NUEVO, resp.getIdPedido()));
+        eventPublisher.publishEvent(new PedidoAutoImpresionJefaEvent(this, resp.getIdPedido()));
+        log.info("MercadoPago webhook CARRITO: pedido {} creado desde carrito de uuid={}",
+                resp.getIdPedido(), uuidCliente);
     }
 
     private void aplicarAprobacionPedido(Long idPedido) {
