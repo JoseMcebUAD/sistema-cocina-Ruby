@@ -13,6 +13,7 @@ import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.entity.SuscripcionSemanal;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
+import com.cocinarubi.event.ws.TipoEventoWeb;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO;
 import com.cocinarubi.util.MercadoPagoSignatureValidator;
@@ -327,8 +328,12 @@ public class MercadoPagoService {
                 });
 
         pedidoRepository.save(pedido);
-        // PedidoWebActualizadoEvent: refresca la lista de pedidos en el dashboard mobile via STOMP
-        eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+        // El pedido todavía está en la ventana de prórroga (confirmadoCocinaEn IS NULL),
+        // así que no entra a la lista de cocina hasta que el scheduler lo selle; el delta
+        // ACTUALIZADO existe para que el cliente mobile refleje pagado=true y el método MP
+        // si por algún motivo ya tenía el pedido visible (p.ej. cambio de orden en la cola).
+        eventPublisher.publishEvent(
+                new PedidoWebActualizadoEvent(this, TipoEventoWeb.ACTUALIZADO, idPedido.intValue()));
         // HU37: la auto-impresión se difiere al VentanaConfirmacionScheduler — imprime
         // junto con la confirmación a cocina (3 min después), igual que EFECTIVO.
         log.info("MercadoPago webhook: pedido {} marcado como pagado", idPedido);

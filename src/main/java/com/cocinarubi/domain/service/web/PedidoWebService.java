@@ -26,6 +26,7 @@ import com.cocinarubi.domain.service.PedidoService;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
+import com.cocinarubi.event.ws.TipoEventoWeb;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.exception.ErrorCode;
 import com.cocinarubi.presentation.dto.request.PedidoDomicilioDTO;
@@ -144,8 +145,10 @@ public class PedidoWebService extends PedidoService {
         }
         pedidoRepository.saveAll(pedidos);
 
-        // Un único refresh del listado de pedidos WEB sin imprimir (contador + lista)
-        eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+        // Un único evento con los N ids del batch — el listener desgrana un delta NUEVO por pedido
+        List<Integer> idsConfirmados = pedidos.stream().map(Pedido::getIdPedido).toList();
+        eventPublisher.publishEvent(
+                new PedidoWebActualizadoEvent(this, TipoEventoWeb.NUEVO, idsConfirmados));
 
         // HU37: auto-impresión para EFECTIVO y MERCADO_PAGO al sellar la ventana.
         // MP difiere la impresión al scheduler (en vez de disparar al webhook) para

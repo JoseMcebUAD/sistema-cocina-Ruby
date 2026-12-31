@@ -12,6 +12,7 @@ import com.cocinarubi.domain.mapper.PedidoMapper;
 import com.cocinarubi.domain.model.ConsumoSuscripcionAplicacion;
 import com.cocinarubi.domain.model.OfertaAplicacion;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
+import com.cocinarubi.event.ws.TipoEventoWeb;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.request.PedidoMetodoPagoDTO;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
@@ -83,6 +84,20 @@ public class PedidoService {
     @Transactional(readOnly = true)
     public PedidoResponseDTO findById(int id) {
         return pedidoMapper.toResponseDTO(findEntityById(id));
+    }
+
+    /**
+     * Carga el DTO de un pedido para los deltas STOMP del canal WEB, usando un
+     * {@code @EntityGraph} que evita el N+1 que haría {@code findById} al recorrer
+     * {@code comidasPedido}, {@code basicosPedido}, etc. desde el mapper.
+     *
+     * <p>Devuelve {@link java.util.Optional#empty()} si el pedido fue borrado entre
+     * el commit y el fire del listener (coalesce + AFTER_COMMIT dejan una ventana
+     * pequeña pero real), para que el caller decida si silenciar el delta.</p>
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<PedidoResponseDTO> findDtoParaDeltaWeb(int id) {
+        return pedidoRepository.findByIdConRelaciones(id).map(pedidoMapper::toResponseDTO);
     }
 
     @Transactional
@@ -217,7 +232,7 @@ public class PedidoService {
         int filasAfectadas = pedidoRepository.marcarImpresoSiNoImpreso(id);
         boolean otorgado = filasAfectadas > 0;
         if (otorgado && PedidoCreadoDesde.WEB.equals(pedido.getPedidoCreadoDesde())) {
-            eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+            eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this, TipoEventoWeb.IMPRESO, id));
         }
         return otorgado;
     }
@@ -252,7 +267,8 @@ public class PedidoService {
         }
         Pedido guardado = pedidoRepository.save(pedido);
         if (PedidoCreadoDesde.WEB.equals(guardado.getPedidoCreadoDesde())) {
-            eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+            eventPublisher.publishEvent(
+                    new PedidoWebActualizadoEvent(this, TipoEventoWeb.ACTUALIZADO, guardado.getIdPedido()));
         }
         return pedidoMapper.toResponseDTO(guardado);
     }
@@ -264,7 +280,7 @@ public class PedidoService {
                 && !pedido.isImpreso();
         pedidoRepository.deleteById(id);
         if (eraWebSinImprimir) {
-            eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+            eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this, TipoEventoWeb.ELIMINADO, id));
         }
     }
 
