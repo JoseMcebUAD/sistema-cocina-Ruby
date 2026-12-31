@@ -29,7 +29,13 @@ import java.time.LocalDateTime;
 @Builder
 public class MercadoPagoTransaccion {
 
-    public enum TipoEntidad { PEDIDO, SUSCRIPCION }
+    /**
+     * CARRITO (MP Fase 3): la transaccion no corresponde todavia a un Pedido;
+     * el carrito del cliente se identifica por {@code uuid_cliente} y queda
+     * embebido en {@code externalReference} con el prefijo {@code CARRITO_}.
+     * Para este caso {@link #entidadId} es {@code null}.
+     */
+    public enum TipoEntidad { PEDIDO, SUSCRIPCION, CARRITO }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -49,7 +55,12 @@ public class MercadoPagoTransaccion {
     @Column(name = "tipo_entidad", nullable = false)
     private TipoEntidad tipoEntidad;
 
-    @Column(name = "entidad_id", nullable = false)
+    /**
+     * ID del Pedido/Suscripcion asociada; {@code null} cuando {@link #tipoEntidad}
+     * es {@link TipoEntidad#CARRITO} porque la identidad del carrito vive en
+     * {@link #externalReference} (UUID del cliente).
+     */
+    @Column(name = "entidad_id")
     private Long entidadId;
 
     @Column(name = "status", length = 30, nullable = false)
