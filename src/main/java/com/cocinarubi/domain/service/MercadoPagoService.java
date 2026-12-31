@@ -425,8 +425,15 @@ public class MercadoPagoService {
     private void aplicarAprobacionCarrito(String uuidCliente) {
         Cliente cliente = clienteRepository.findByUuidCliente(uuidCliente).orElse(null);
         if (cliente == null) {
+            // Pago aprobado + cliente inexistente = inconsistencia grave (dinero cobrado sin
+            // ningun registro local). Se registra en ErrorLog para alertar sin propagar
+            // excepcion (MP no debe reintentar).
             log.error("MercadoPago webhook CARRITO aprobado sobre cliente inexistente: uuid={}",
                     uuidCliente);
+            errorLogService.registrar("/webhook/mercadopago", "POST",
+                    new IllegalStateException(
+                            "Cliente inexistente para CARRITO_" + uuidCliente + " con pago aprobado"),
+                    null);
             return;
         }
         if (cliente.getCarritoActivo() == null) {
@@ -461,8 +468,16 @@ public class MercadoPagoService {
 
         Pedido pedido = pedidoRepository.findById(resp.getIdPedido()).orElse(null);
         if (pedido == null) {
-            log.error("MercadoPago webhook CARRITO: pedido {} no encontrado tras save()",
+            // Estado inconsistente raro: pedidoService.save() devolvio un idPedido pero
+            // findById no lo encuentra (borrado concurrente, cache stale, etc.). El pedido
+            // existe pero no podemos marcarlo pagado ni limpiar el carrito. Registrar en
+            // ErrorLog y no limpiar carrito — intervencion manual confirma estado real.
+            log.error("MercadoPago webhook CARRITO: pedido {} no encontrado tras save() — estado inconsistente",
                     resp.getIdPedido());
+            errorLogService.registrar("/webhook/mercadopago", "POST",
+                    new IllegalStateException(
+                            "Pedido " + resp.getIdPedido() + " no encontrado tras save() en CARRITO_" + uuidCliente),
+                    null);
             return;
         }
         pedido.setPagado(true);

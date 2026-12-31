@@ -92,4 +92,19 @@ class CarritoCheckoutServiceTest {
         assertThrows(CarritoInvalidoException.class,
                 () -> service.construirDtoDesdeCarrito("uuid-x", carrito));
     }
+
+    @Test
+    void construir_tipoPedidoInvalidoEnEnum_lanzaCarritoInvalido() {
+        // Diferencia con sinTipoPedido: aqui el campo esta presente pero no coincide
+        // con ningun valor del enum TipoPedido. Jackson lanza InvalidFormatException,
+        // que el service convierte en CarritoInvalidoException via el catch general.
+        String carrito = """
+                {
+                  "tipoPedido": "VOLADO",
+                  "productosCocina": [ { "idProductoCocina": 7, "cantidad": 1 } ]
+                }
+                """;
+        assertThrows(CarritoInvalidoException.class,
+                () -> service.construirDtoDesdeCarrito("uuid-x", carrito));
+    }
 }
