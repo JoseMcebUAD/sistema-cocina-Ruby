@@ -1057,6 +1057,88 @@ public class ClienteWebRestTest {
         System.out.println("[OK] DELETE /web/carrito sin token → 401");
     }
 
+    // ── CARD-135: checkout MP desde carrito (MP Fase 3) ───────────────────────
+
+    private static final String CARRITO_MP_CHECKOUT_JSON =
+            "{\"items\":[{\"id\":\"7\",\"cantidad\":1}],\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":150.00}";
+
+    @Test
+    @Order(36)
+    @DisplayName("POST /web/checkout/mercadopago - Carrito valido → 201 con initPoint y preferenceId (CARD-135)")
+    public void checkoutMp_conCarritoGuardado_retorna201() throws Exception {
+        // Primero guarda el carrito con metodoPagoPrincipal=MERCADO_PAGO
+        String patchJson = """
+                { "carrito": %s }
+                """.formatted(mapper.writeValueAsString(CARRITO_MP_CHECKOUT_JSON));
+        ResponseEntity<String> patch = restTemplate.exchange(
+                "/web/carrito", HttpMethod.PATCH, new HttpEntity<>(patchJson, webHeaders), String.class);
+        assertEquals(HttpStatus.OK, patch.getStatusCode(),
+                "El PATCH previo al checkout fallo. Body: " + patch.getBody());
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/checkout/mercadopago", HttpMethod.POST, new HttpEntity<>(null, webHeaders), String.class);
+
+        assertEquals(HttpStatus.CREATED, response.getStatusCode(),
+                "POST /web/checkout/mercadopago fallo. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no esta en la respuesta: " + response.getBody());
+        assertNotNull(data.get("preferenceId"),
+                "La preference debe traer preferenceId. Body: " + response.getBody());
+        String initPoint = data.get("initPoint").asText(null);
+        assertNotNull(initPoint, "La preference debe traer initPoint. Body: " + response.getBody());
+        assertTrue(initPoint.contains("mercadopago") || initPoint.contains("mercadolibre"),
+                "initPoint debe apuntar a MP. init=" + initPoint);
+        System.out.println("[OK] POST /web/checkout/mercadopago con carrito valido → 201");
+    }
+
+    @Test
+    @Order(37)
+    @DisplayName("POST /web/checkout/mercadopago - Sin carrito activo → 400 (CARD-135)")
+    public void checkoutMp_sinCarrito_retorna400() throws Exception {
+        // Limpia el carrito asegurando que esta null
+        restTemplate.exchange("/web/carrito", HttpMethod.DELETE, new HttpEntity<>(webHeaders), String.class);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/checkout/mercadopago", HttpMethod.POST, new HttpEntity<>(null, webHeaders), String.class);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode(),
+                "Sin carrito activo el checkout debe fallar con 400. Body: " + response.getBody());
+        System.out.println("[OK] POST /web/checkout/mercadopago sin carrito → 400");
+    }
+
+    @Test
+    @Order(38)
+    @DisplayName("POST /web/checkout/mercadopago - Carrito con metodo EFECTIVO → 422 (CARD-135)")
+    public void checkoutMp_metodoNoEsMP_retorna422() throws Exception {
+        // El carrito indica EFECTIVO: el endpoint MP no aplica.
+        String carritoEfectivo =
+                "{\"items\":[{\"id\":\"7\",\"cantidad\":1}],\"metodoPagoPrincipal\":\"EFECTIVO\",\"precioFinalOrden\":100.00}";
+        String patchJson = """
+                { "carrito": %s }
+                """.formatted(mapper.writeValueAsString(carritoEfectivo));
+        restTemplate.exchange("/web/carrito", HttpMethod.PATCH,
+                new HttpEntity<>(patchJson, webHeaders), String.class);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/checkout/mercadopago", HttpMethod.POST, new HttpEntity<>(null, webHeaders), String.class);
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, response.getStatusCode(),
+                "Carrito con metodo distinto a MP debe dar 422. Body: " + response.getBody());
+        System.out.println("[OK] POST /web/checkout/mercadopago con metodo EFECTIVO → 422");
+    }
+
+    @Test
+    @Order(39)
+    @DisplayName("POST /web/checkout/mercadopago - Sin token → 401 (CARD-135)")
+    public void checkoutMp_sinToken_retorna401() {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/checkout/mercadopago", HttpMethod.POST, new HttpEntity<>(null, emptyHeaders), String.class);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode(),
+                "POST /web/checkout/mercadopago sin token → 401. Body: " + response.getBody());
+        System.out.println("[OK] POST /web/checkout/mercadopago sin token → 401");
+    }
+
     @Test
     @Order(35)
     @DisplayName("DELETE /web/carrito - Doble DELETE es idempotente y devuelve 204 las dos veces (CARD-134)")

@@ -385,6 +385,25 @@ public class ClienteWebController {
     }
 
     /**
+     * Crea la preference de MercadoPago para el carrito guardado del cliente (MP Fase 3).
+     *
+     * <p>A diferencia de {@code POST /web/pagos/mercadopago/preference}, aqui NO existe
+     * todavia un Pedido en BD: la preference se cotiza desde {@code cliente.carrito_activo}
+     * (Card 134) y el Pedido se crea recien cuando el webhook reciba el pago aprobado
+     * (Card 136). Requiere sesion web activa y un carrito previamente guardado.</p>
+     */
+    @PostMapping("/checkout/mercadopago")
+    public ResponseEntity<ApiResponse<MercadoPagoPreferenceResponseDTO>> crearCheckoutMercadoPago(
+            HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        // Cliente autenticado trae carritoActivo como columna de la tabla cliente — no hay lazy fetch
+        MercadoPagoPreferenceResponseDTO preference =
+                mercadoPagoService.crearPreferenceCarrito(autenticado, autenticado.getCarritoActivo());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.exito(201, "Preference de carrito creada", preference));
+    }
+
+    /**
      * @deprecated Sin uso activo. El carrito web usa {@code GET /web/ofertas?tipoPedido=}
      * para listar las ofertas disponibles y el cliente las selecciona explícitamente (Web HU21 / CARD-14).
      * La auto-detección greedy fue desactivada en CARD-16.
