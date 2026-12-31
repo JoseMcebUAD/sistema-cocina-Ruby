@@ -895,6 +895,77 @@ class MercadoPagoServiceTest {
     }
 
     @Test
+    void crearPreferenceCarrito_precioNegativo_lanza422() {
+        // El test de precio cero cubre `== 0`; este fija el camino `< 0` para que un
+        // refactor que cambie `<= 0` a `< 0` no deje pasar montos negativos silenciosamente.
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":-50.00}";
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_precioComoString_lanza422() {
+        // JsonNode.isNumber() distingue "150.00" (String) de 150.00 (Number); si un
+        // refactor cambiara a `.asDouble() > 0`, el String parsearia y pasaria.
+        // Este test fija la intencion: solo se aceptan numeros JSON, no strings.
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":\"150.00\"}";
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_mpError_lanza502() throws Exception {
+        // Cubre el catch block de MPException: cuando el SDK de MP falla, el service
+        // debe convertirlo a 502 BAD_GATEWAY (no 500 generico).
+        // Uso MPException en vez de MPApiException porque el constructor de este
+        // ultimo llama response.getStatusCode() en el momento de construir el mock,
+        // forzando mas plumbing sin beneficio funcional — ambos cat chess devuelven 502.
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":100.00}";
+
+        doReturn(mockPreferenceClient).when(service).newPreferenceClient();
+        when(mockPreferenceClient.create(any(PreferenceRequest.class)))
+                .thenThrow(new com.mercadopago.exceptions.MPException("MP api error"));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.BAD_GATEWAY, ex.getHttpStatus());
+    }
+
+    @Test
+    void procesarNotificacion_carritoPending_persisteTxnSinSideEffects() throws Exception {
+        // Para tipo CARRITO en estado pending el service debe persistir la transaccion
+        // y retornar sin tocar pedido ni suscripcion (la creacion del Pedido ocurre
+        // en Card 136 recien al aprobarse el pago). Este test ancla ese contrato antes
+        // de que Card 136 agregue la rama CARRITO aprobada en procesarNotificacion.
+        String paymentId = "501";
+        String secret = "s";
+        String reqId = "r-cart";
+        String sig = firmar(paymentId, reqId, "500", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(501L, "pending", "pending_waiting_payment",
+                "CARRITO_abc-123", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("501")).thenReturn(Optional.empty());
+        ArgumentCaptor<MercadoPagoTransaccion> capTxn = ArgumentCaptor.forClass(MercadoPagoTransaccion.class);
+        when(transaccionPersistidor.guardar(capTxn.capture())).thenReturn(true);
+
+        service.procesarNotificacion(paymentId, "ts=500,v1=" + sig, reqId);
+
+        assertEquals(TipoEntidad.CARRITO, capTxn.getValue().getTipoEntidad());
+        assertNull(capTxn.getValue().getEntidadId(),
+                "entidadId debe ser null para tipo CARRITO (uuid vive en external_reference)");
+        assertEquals("CARRITO_abc-123", capTxn.getValue().getExternalReference());
+        verify(pedidoRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(PedidoWebActualizadoEvent.class));
+    }
+
+    @Test
     void crearPreferenceCarrito_valido_creaPreferenceConExternalReferenceCarrito() throws Exception {
         Cliente cliente = clienteConUuid("uuid-abc");
         String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":150.00}";

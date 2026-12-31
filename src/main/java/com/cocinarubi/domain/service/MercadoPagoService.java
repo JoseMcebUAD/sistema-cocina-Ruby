@@ -152,11 +152,17 @@ public class MercadoPagoService {
      * debe construir el Pedido desde el carrito en lugar de actualizar uno existente.</p>
      *
      * <p>Contrato del JSON del carrito: debe exponer un campo top-level
-     * {@code precioFinalOrden} (BigDecimal > 0) y {@code metodoPagoPrincipal} con valor
+     * {@code precioFinalOrden} (BigDecimal &gt; 0) y {@code metodoPagoPrincipal} con valor
      * {@code "MERCADO_PAGO"}. El frontend ya calcula este total para mostrarlo al cliente.
      * La validacion de que ese total coincide con la suma real de productos la hace
      * {@code CarritoCheckoutService} al crear el Pedido tras el webhook (Card 136); aqui
      * se usa como cotizacion para la preference.</p>
+     *
+     * @throws BusinessException con {@code 400 BAD_REQUEST} si el cliente o el JSON del
+     *         carrito son nulos/blancos; {@code 422 UNPROCESSABLE_ENTITY} si el JSON esta
+     *         mal formado, no tiene {@code precioFinalOrden} numerico &gt; 0, o
+     *         {@code metodoPagoPrincipal} no es {@code MERCADO_PAGO}; {@code 502 BAD_GATEWAY}
+     *         si la llamada al SDK de MP falla.
      */
     public MercadoPagoPreferenceResponseDTO crearPreferenceCarrito(Cliente cliente, String carritoJson) {
         if (cliente == null || cliente.getUuidCliente() == null || cliente.getUuidCliente().isBlank()) {
