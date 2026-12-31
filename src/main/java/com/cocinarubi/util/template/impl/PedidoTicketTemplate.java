@@ -305,6 +305,14 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
                 }
             }
 
+            // Nota del cliente, con el mismo «>> » que lleva la de un platillo
+            // suelto. Va después del desglose porque habla de la oferta entera,
+            // no del último producto listado. Sin esto la cocina nunca veía el
+            // comentario del combo, que es su única personalización.
+            for (String linea : formatter.formatearNota(o.getNota(), anchoEfectivo)) {
+                escpos.writeLF(subtitleStyle, linea);
+            }
+
             if (i < ofertas.size() - 1) {
                 escpos.writeLF("----");
             }

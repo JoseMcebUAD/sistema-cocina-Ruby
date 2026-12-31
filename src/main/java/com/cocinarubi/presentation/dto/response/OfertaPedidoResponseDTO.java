@@ -11,6 +11,8 @@ public class OfertaPedidoResponseDTO {
     private BigDecimal precioAplicado;
     private BigDecimal ahorro;
     private List<OfertaPedidoLineaResponseDTO> productos;
+    /** Indicación del cliente para la oferta («sin cebolla»); {@code null} si no escribió nada. */
+    private String nota;
 
     public OfertaPedidoResponseDTO() {}
 
@@ -31,4 +33,7 @@ public class OfertaPedidoResponseDTO {
 
     public List<OfertaPedidoLineaResponseDTO> getProductos() { return productos; }
     public void setProductos(List<OfertaPedidoLineaResponseDTO> productos) { this.productos = productos; }
+
+    public String getNota() { return nota; }
+    public void setNota(String nota) { this.nota = nota; }
 }

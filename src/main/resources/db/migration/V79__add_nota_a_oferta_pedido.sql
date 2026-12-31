@@ -1,0 +1,21 @@
+-- Nota del cliente para una oferta aplicada («sin cebolla» en un combo).
+--
+-- La V68 le puso esta columna a las cuatro lineas de pedido y a `combo_pedido`,
+-- pero la V74 elimino el modulo Combo y lo unifico en Oferta (sub-epica #121),
+-- asi que la unica tabla que podia guardar la nota de un combo se fue con el.
+-- Desde entonces el modal web pedia un comentario opcional -la unica
+-- personalizacion que ofrece un combo- y lo descartaba al confirmar: el cliente
+-- escribia una indicacion que no leia nadie.
+--
+-- Va en `oferta_pedido` y no en `oferta_pedido_linea` porque el cliente comenta
+-- la oferta completa, no cada producto que la compone: el modal muestra un solo
+-- campo para todo el combo.
+--
+-- NULL = esa oferta no lleva nota. Nullable a proposito, igual que en la V68:
+-- las ofertas ya guardadas y las que arma la app de cocina (que no manda el
+-- campo) no tienen por que traerla.
+--
+-- 150 caracteres para que coincida con el contador del modal y con las columnas
+-- que creo la V68, en vez de inventar otro tope que cortaria a media frase.
+
+ALTER TABLE oferta_pedido ADD COLUMN nota VARCHAR(150) NULL DEFAULT NULL;

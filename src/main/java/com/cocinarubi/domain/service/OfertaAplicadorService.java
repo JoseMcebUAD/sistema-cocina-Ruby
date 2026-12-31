@@ -45,6 +45,7 @@ public class OfertaAplicadorService {
                     .oferta(aplicacion.getOferta())
                     .precioAplicado(aplicacion.getPrecioAplicado())
                     .ahorro(aplicacion.getAhorro())
+                    .nota(aplicacion.getNota())
                     .build();
             for (LineaConsumo linea : aplicacion.getLineas()) {
                 ofertaPedido.getLineas().add(OfertaPedidoLinea.builder()

@@ -6,6 +6,8 @@ import com.cocinarubi.DBConstants.TipoEntidadOferta;
 import com.cocinarubi.domain.entity.*;
 import com.cocinarubi.domain.model.OfertaAplicacion;
 import com.cocinarubi.domain.service.OfertaMatcherService;
+import com.cocinarubi.presentation.dto.request.LineaCocinaPedidoDTO;
+import com.cocinarubi.presentation.dto.request.OfertaCocinaPedidoDTO;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -367,5 +369,112 @@ public class OfertaMatcherServiceTest {
 
         assertTrue(result.isEmpty());
         System.out.println("[OK] pool vacío → 0 aplicaciones");
+    }
+
+    // -------------------------------------------------------------------------
+    // Nota del cliente en la oferta (bug #156)
+    //
+    // El modal web de un combo pide un comentario opcional -su única
+    // personalización- y hasta este arreglo se descartaba antes de salir del
+    // navegador. Acá se verifica el tramo del backend: que la nota del DTO
+    // llegue a la OfertaAplicacion, que es lo que después se persiste.
+    // -------------------------------------------------------------------------
+
+    /** Arma la selección explícita que manda el carrito web para una oferta. */
+    private OfertaCocinaPedidoDTO dtoOferta(int idOferta, String nota, TipoEntidadOferta tipo, Integer idProducto) {
+        LineaCocinaPedidoDTO linea = new LineaCocinaPedidoDTO();
+        linea.setTipoEntidad(tipo);
+        linea.setIdProducto(idProducto);
+
+        OfertaCocinaPedidoDTO dto = new OfertaCocinaPedidoDTO();
+        dto.setIdOferta(idOferta);
+        dto.setLineas(List.of(linea));
+        dto.setNota(nota);
+        return dto;
+    }
+
+    @Test
+    @DisplayName("aplicarCocina traslada la nota del cliente a la aplicación de la oferta")
+    void aplicarCocina_trasladaLaNota() {
+        ComidaPedido cp = comidaPedido(10, TipoComida.FIJA, 45.0);
+        Oferta o = oferta(1, 40.0, 0, List.of(
+                linea(ModoMatchOferta.COMIDA_ESPECIFICA, 10, null, 1)
+        ));
+
+        List<OfertaAplicacion> result = matcher.aplicarCocina(
+                List.of(dtoOferta(1, "sin cebolla", TipoEntidadOferta.COMIDA, 10)),
+                List.of(o),
+                List.of(cp), List.of(), List.of());
+
+        assertEquals(1, result.size());
+        assertEquals("sin cebolla", result.get(0).getNota());
+        System.out.println("[OK] nota del combo → " + result.get(0).getNota());
+    }
+
+    @Test
+    @DisplayName("una oferta sin nota deja la aplicación con nota null")
+    void aplicarCocina_sinNota_quedaNull() {
+        // La app de cocina no manda el campo y el cliente que no escribe nada
+        // tampoco: la oferta se guarda igual que antes de existir la columna.
+        ComidaPedido cp = comidaPedido(10, TipoComida.FIJA, 45.0);
+        Oferta o = oferta(1, 40.0, 0, List.of(
+                linea(ModoMatchOferta.COMIDA_ESPECIFICA, 10, null, 1)
+        ));
+
+        List<OfertaAplicacion> result = matcher.aplicarCocina(
+                List.of(dtoOferta(1, null, TipoEntidadOferta.COMIDA, 10)),
+                List.of(o),
+                List.of(cp), List.of(), List.of());
+
+        assertEquals(1, result.size());
+        assertNull(result.get(0).getNota());
+        System.out.println("[OK] oferta sin nota → null");
+    }
+
+    @Test
+    @DisplayName("cada oferta del pedido conserva su propia nota")
+    void aplicarCocina_notaPorOferta() {
+        // Dos combos distintos en el mismo pedido no pueden cruzarse las notas.
+        ComidaPedido cp1 = comidaPedido(10, TipoComida.FIJA, 45.0);
+        ComidaPedido cp2 = comidaPedido(11, TipoComida.FIJA, 45.0);
+        Oferta o1 = oferta(1, 40.0, 0, List.of(
+                linea(ModoMatchOferta.COMIDA_ESPECIFICA, 10, null, 1)
+        ));
+        Oferta o2 = oferta(2, 40.0, 0, List.of(
+                linea(ModoMatchOferta.COMIDA_ESPECIFICA, 11, null, 1)
+        ));
+
+        List<OfertaAplicacion> result = matcher.aplicarCocina(
+                List.of(
+                        dtoOferta(1, "sin cebolla", TipoEntidadOferta.COMIDA, 10),
+                        dtoOferta(2, "extra picante", TipoEntidadOferta.COMIDA, 11)),
+                List.of(o1, o2),
+                List.of(cp1, cp2), List.of(), List.of());
+
+        assertEquals(2, result.size());
+        assertEquals("sin cebolla", result.get(0).getNota());
+        assertEquals("extra picante", result.get(1).getNota());
+        System.out.println("[OK] notas independientes por oferta");
+    }
+
+    @Test
+    @DisplayName("la detección automática deja la nota en null: nadie la escribió")
+    void detectar_sinDto_notaNull() {
+        // Ese camino parte del pedido, no de una selección del cliente, así que
+        // no hay comentario que trasladar. Protege el constructor de 4 argumentos.
+        ComidaPedido cp = comidaPedido(10, TipoComida.FIJA, 45.0);
+        Oferta o = oferta(1, 40.0, 0, List.of(
+                linea(ModoMatchOferta.COMIDA_ESPECIFICA, 10, null, 1)
+        ));
+
+        OfertaAplicacion aplicacion = new OfertaAplicacion(
+                o, o.getPrecioOferta(), BigDecimal.valueOf(5.0),
+                matcher.aplicarCocina(
+                        List.of(dtoOferta(1, null, TipoEntidadOferta.COMIDA, 10)),
+                        List.of(o), List.of(cp), List.of(), List.of())
+                        .get(0).getLineas());
+
+        assertNull(aplicacion.getNota());
+        System.out.println("[OK] constructor sin nota → null");
     }
 }
