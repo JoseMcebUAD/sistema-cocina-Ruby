@@ -80,4 +80,12 @@ public interface IClienteWebService {
      * crear el Pedido, y por el abandono explícito del checkout.
      */
     void eliminarCarrito(String uuidCliente);
+
+    /**
+     * Devuelve el estado del checkout del cliente para polling post-pago MP
+     * (Card 137). Siempre responde 200: "pendiente" si hay carrito sin pedido,
+     * "creado" + idPedido si el webhook ya creo el Pedido, "expirado" si no hay
+     * carrito ni pedido asociado.
+     */
+    com.cocinarubi.presentation.dto.web.CheckoutEstadoResponseDTO consultarEstadoCarrito(String uuidCliente);
 }

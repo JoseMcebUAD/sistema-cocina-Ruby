@@ -26,6 +26,7 @@ import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
 import com.cocinarubi.presentation.dto.web.CarritoGuardadoResponseDTO;
 import com.cocinarubi.presentation.dto.web.CarritoWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.CarritoWebResponseDTO;
+import com.cocinarubi.presentation.dto.web.CheckoutEstadoResponseDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.LoginWebRequestDTO;
@@ -401,6 +402,17 @@ public class ClienteWebController {
                 mercadoPagoService.crearPreferenceCarrito(autenticado, autenticado.getCarritoActivo());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.exito(201, "Preference de carrito creada", preference));
+    }
+
+    // Estado del checkout del cliente para polling post-pago MP (Card 137).
+    // Siempre 200 — "pendiente" si hay carrito sin pedido, "creado" con idPedido si
+    // el webhook ya creo el Pedido, "expirado" si no hay nada.
+    @GetMapping("/checkout/estado")
+    public ResponseEntity<ApiResponse<CheckoutEstadoResponseDTO>> consultarEstadoCheckout(
+            HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        return ResponseEntity.ok(ApiResponse.exito(200, "Estado de checkout obtenido",
+                clienteWebService.consultarEstadoCarrito(autenticado.getUuidCliente())));
     }
 
     /**
