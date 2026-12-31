@@ -421,9 +421,25 @@ public class MercadoPagoService {
      * intervencion manual. MP no debe reintentar errores de negocio nuestros — el webhook
      * responde 200 igualmente (manejado por el caller via {@code @Transactional} sin
      * propagar). El dinero ya fue acreditado; la correccion es operacional, no tecnica.</p>
+     *
+     * <p><b>Nota sobre propagacion transaccional:</b> este metodo corre dentro de la
+     * transaccion de {@link #procesarNotificacion} (REQUIRED). No se usa REQUIRES_NEW
+     * aqui a proposito: si lo aislaramos y el {@code cliente.save()} final fallara, el
+     * Pedido quedaria commiteado pero {@code carrito_activo} sin limpiar, y el siguiente
+     * reintento del mismo webhook cortaria por el guard de idempotencia sobre {@code payment_id}
+     * dejando el carrito inconsistente para siempre. El all-or-nothing actual asegura que
+     * los fallos no atrapados reviertan el Pedido junto con la transaccion MP (persistida
+     * aparte via {@code transaccionPersistidor} con REQUIRES_NEW), y el {@code ErrorLog}
+     * ya deja rastro para intervencion manual. Si en el futuro se quiere aislar, requiere
+     * mover este metodo a otro bean (self-invocation bypassa el proxy AOP) y repensar el
+     * contrato de idempotencia junto con tests de integracion con DB.</p>
      */
     private void aplicarAprobacionCarrito(String uuidCliente) {
-        Cliente cliente = clienteRepository.findByUuidCliente(uuidCliente).orElse(null);
+        // findByUuidClienteForUpdate: SELECT ... FOR UPDATE. Serializa webhooks
+        // concurrentes sobre el mismo carrito (distintos payment_id, mismo CARRITO_uuid).
+        // El segundo webhook espera hasta que el primero commitea; al desbloquearse ve
+        // carrito_activo = null y toma el camino idempotente mas abajo.
+        Cliente cliente = clienteRepository.findByUuidClienteForUpdate(uuidCliente).orElse(null);
         if (cliente == null) {
             // Pago aprobado + cliente inexistente = inconsistencia grave (dinero cobrado sin
             // ningun registro local). Se registra en ErrorLog para alertar sin propagar

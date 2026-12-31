@@ -968,7 +968,7 @@ class MercadoPagoServiceTest {
         Cliente cliente = new Cliente();
         cliente.setUuidCliente("uuid-happy");
         cliente.setCarritoActivo("{\"tipoPedido\":\"PICK_UP\"}");
-        when(clienteRepository.findByUuidCliente("uuid-happy")).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-happy")).thenReturn(Optional.of(cliente));
 
         com.cocinarubi.presentation.dto.request.PedidoRequestDTO dto =
                 new com.cocinarubi.presentation.dto.request.PedidoRequestDTO();
@@ -997,6 +997,10 @@ class MercadoPagoServiceTest {
                 "carrito_ultimo_id_pedido debe escribirse para que Card 137 lo vea");
         verify(eventPublisher).publishEvent(any(PedidoWebActualizadoEvent.class));
         verify(eventPublisher).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+        // Regresion: debe usarse el lock pesimista para serializar webhooks concurrentes.
+        // Si alguien cambia a findByUuidCliente (sin lock) vuelve la race condition.
+        verify(clienteRepository).findByUuidClienteForUpdate("uuid-happy");
+        verify(clienteRepository, never()).findByUuidCliente("uuid-happy");
     }
 
     @Test
@@ -1018,7 +1022,7 @@ class MercadoPagoServiceTest {
         Cliente cliente = new Cliente();
         cliente.setUuidCliente("uuid-idem");
         cliente.setCarritoActivo(null);
-        when(clienteRepository.findByUuidCliente("uuid-idem")).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-idem")).thenReturn(Optional.of(cliente));
 
         service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
 
@@ -1045,7 +1049,7 @@ class MercadoPagoServiceTest {
         Cliente cliente = new Cliente();
         cliente.setUuidCliente("uuid-monto");
         cliente.setCarritoActivo("{\"tipoPedido\":\"PICK_UP\"}");
-        when(clienteRepository.findByUuidCliente("uuid-monto")).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-monto")).thenReturn(Optional.of(cliente));
 
         com.cocinarubi.presentation.dto.request.PedidoRequestDTO dto =
                 new com.cocinarubi.presentation.dto.request.PedidoRequestDTO();
@@ -1084,7 +1088,7 @@ class MercadoPagoServiceTest {
         doReturn(payment).when(service).findPayment(paymentId);
         when(transaccionRepository.findByPaymentId("611")).thenReturn(Optional.empty());
         when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
-        when(clienteRepository.findByUuidCliente("uuid-fantasma")).thenReturn(Optional.empty());
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-fantasma")).thenReturn(Optional.empty());
 
         service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
 
@@ -1113,7 +1117,7 @@ class MercadoPagoServiceTest {
         Cliente cliente = new Cliente();
         cliente.setUuidCliente("uuid-inv");
         cliente.setCarritoActivo("{broken json}");
-        when(clienteRepository.findByUuidCliente("uuid-inv")).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-inv")).thenReturn(Optional.of(cliente));
         when(carritoCheckoutService.construirDtoDesdeCarrito(eq("uuid-inv"), any()))
                 .thenThrow(new com.cocinarubi.domain.service.web.CarritoCheckoutService.CarritoInvalidoException(
                         "Carrito mal formado"));
@@ -1149,7 +1153,7 @@ class MercadoPagoServiceTest {
         Cliente cliente = new Cliente();
         cliente.setUuidCliente("uuid-raro");
         cliente.setCarritoActivo("{\"tipoPedido\":\"PICK_UP\"}");
-        when(clienteRepository.findByUuidCliente("uuid-raro")).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-raro")).thenReturn(Optional.of(cliente));
 
         com.cocinarubi.presentation.dto.request.PedidoRequestDTO dto =
                 new com.cocinarubi.presentation.dto.request.PedidoRequestDTO();
@@ -1189,7 +1193,7 @@ class MercadoPagoServiceTest {
 
         service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
 
-        verify(clienteRepository, never()).findByUuidCliente(any());
+        verify(clienteRepository, never()).findByUuidClienteForUpdate(any());
         verify(pedidoService, never()).save(any());
         verify(clienteRepository, never()).save(any(Cliente.class));
     }
@@ -1216,7 +1220,7 @@ class MercadoPagoServiceTest {
         cliente.setUuidCliente("uuid-rep");
         cliente.setCarritoActivo(null);
         cliente.setCarritoUltimoIdPedido(777L);
-        when(clienteRepository.findByUuidCliente("uuid-rep")).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-rep")).thenReturn(Optional.of(cliente));
 
         service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
 
@@ -1246,7 +1250,7 @@ class MercadoPagoServiceTest {
         Cliente cliente = new Cliente();
         cliente.setUuidCliente("uuid-fail");
         cliente.setCarritoActivo("{\"tipoPedido\":\"PICK_UP\"}");
-        when(clienteRepository.findByUuidCliente("uuid-fail")).thenReturn(Optional.of(cliente));
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-fail")).thenReturn(Optional.of(cliente));
 
         com.cocinarubi.presentation.dto.request.PedidoRequestDTO dto =
                 new com.cocinarubi.presentation.dto.request.PedidoRequestDTO();
