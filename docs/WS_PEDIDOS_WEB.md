@@ -30,14 +30,38 @@ El handshake HTTP en `/todos` está **permitido sin token** en Spring Security. 
 
 ### `/pedido-web/lista`
 
-**Para qué sirve:** Mantiene al cliente sincronizado con la lista completa de pedidos WEB que aún no han sido impresos.
+**Para qué sirve:** Mantiene al cliente sincronizado con la lista de pedidos WEB que aún no han sido impresos. El shape difiere entre el snapshot inicial y los broadcasts posteriores (deltas incrementales).
 
-| Acción | Descripción |
-|---|---|
-| **Snapshot al suscribirse** | En el momento en que el cliente hace `SUBSCRIBE`, recibe inmediatamente la lista actual (sin esperar el próximo evento). |
-| **Broadcast automático** | Cada vez que llega un pedido WEB nuevo, se imprime uno, o se elimina uno sin imprimir, todos los suscriptores reciben la lista actualizada. |
+| Acción | Descripción | Shape del payload |
+|---|---|---|
+| **Snapshot al suscribirse** | En el momento del `SUBSCRIBE`, el cliente recibe la lista completa actual en un único frame. | `PedidoResponseDTO[]` (array JSON) |
+| **Broadcast automático** | Cada vez que un pedido cambia, se emite un **delta por pedido afectado** en lugar de la lista entera. | `PedidoWebDeltaDTO` (objeto) |
 
-**Tipo de payload:** `PedidoResponseDTO[]` (array JSON con el detalle completo de cada pedido)
+El cliente distingue ambos frames por tipo: `Array.isArray(payload)` → snapshot; objeto con campo `tipo` → delta.
+
+#### Shape del delta
+
+```ts
+type TipoEventoWebDelta = 'NUEVO' | 'IMPRESO' | 'ELIMINADO' | 'ACTUALIZADO';
+
+interface PedidoWebDeltaDTO {
+  tipo: TipoEventoWebDelta;
+  idPedido: number;
+  /** Poblado solo en NUEVO y ACTUALIZADO. Omitido en IMPRESO y ELIMINADO. */
+  pedido?: PedidoResponseDTO;
+}
+```
+
+| `tipo` | Contenido de `pedido` | Qué hace el cliente |
+|---|---|---|
+| `NUEVO` | `PedidoResponseDTO` completo | Inserta el pedido en la lista local (idempotente ante reconnect). |
+| `IMPRESO` | omitido | Marca el pedido como impreso localmente; no lo remueve. |
+| `ELIMINADO` | omitido | Filtra el pedido de la lista local. |
+| `ACTUALIZADO` | `PedidoResponseDTO` completo | Reemplaza el pedido si ya está en la lista local; lo ignora si no. |
+
+#### Throttle con coalesce
+
+El listener agenda cada broadcast con un **debounce de 300 ms** (configurable vía `cocinarubi.ws.pedido-web.debounce-ms`) por key `(tipo, idPedido)`. Un burst de N eventos del mismo par colapsa en un único frame, lo que protege contra reintentos agresivos de webhooks (p. ej. MercadoPago) y contra operaciones rápidas sobre el mismo pedido. El contador se coalesce bajo una key global y sale como máximo una vez por ventana de debounce.
 
 ---
 
@@ -65,13 +89,17 @@ El handshake HTTP en `/todos` está **permitido sin token** en Spring Security. 
 
 ## Triggers de broadcast
 
-Un broadcast a ambos destinos se dispara automáticamente tras confirmar cualquiera de estas operaciones:
+Un broadcast a `/pedido-web/lista` (como delta) y a `/pedido-web/contador` se dispara automáticamente tras confirmar cualquiera de estas operaciones:
 
-| Operación REST | Condición para disparar |
-|---|---|
-| `POST /pedido` | `pedidoCreadoDesde = WEB` |
-| `PATCH /pedido/{id}/marcar-impreso` | El pedido es de tipo WEB |
-| `DELETE /pedido/{id}` | El pedido era WEB **y** no estaba impreso |
+| Origen del evento | Condición | `tipo` del delta |
+|---|---|---|
+| Scheduler `PedidoWebService.confirmarACocina` | Lote de pedidos WEB sale de la ventana de prórroga de 3 min | `NUEVO` (un delta por pedido del lote) |
+| `PATCH /pedido/{id}/marcar-impreso` | El pedido es WEB | `IMPRESO` |
+| `DELETE /pedido/{id}` | El pedido era WEB y no estaba impreso | `ELIMINADO` |
+| `PATCH /pedido/{id}/metodo-pago` | El pedido es WEB | `ACTUALIZADO` |
+| Webhook MercadoPago → `aplicarAprobacionPedido` | Pago aprobado de un pedido WEB | `ACTUALIZADO` |
+
+> El `POST /pedido` ya no dispara un broadcast directo: el pedido entra en ventana de prórroga de 3 min (`confirmadoCocinaEn IS NULL`) y recién aparece en la cola cuando el scheduler lo libera, con delta `NUEVO`.
 
 > El broadcast ocurre **después del commit** de la transacción (`@TransactionalEventListener(AFTER_COMMIT)`), garantizando que el cliente nunca ve datos de una transacción que pueda revertirse.
 
@@ -91,7 +119,9 @@ Un broadcast a ambos destinos se dispara automáticamente tras confirmar cualqui
    SUBSCRIBE /pedido-web/contador
 
 4. Esperar broadcasts automáticos
-   ← MESSAGE /pedido-web/lista    [{ id: 1, ... }, { id: 2, ... }]
+   ← MESSAGE /pedido-web/lista    [{ idPedido: 1, ... }, { idPedido: 2, ... }]   ← snapshot inicial
+   ← MESSAGE /pedido-web/lista    { "tipo": "NUEVO", "idPedido": 3, "pedido": { ... } }
+   ← MESSAGE /pedido-web/lista    { "tipo": "IMPRESO", "idPedido": 3 }
    ← MESSAGE /pedido-web/contador 2
 ```
 
@@ -104,8 +134,12 @@ Un broadcast a ambos destinos se dispara automáticamente tras confirmar cualqui
 | [config/ws/WebSocketConfig.java](../src/main/java/com/cocinarubi/config/ws/WebSocketConfig.java) | Configura broker, endpoint `/todos` y registra el interceptor JWT |
 | [config/ws/TomcatWebSocketConfig.java](../src/main/java/com/cocinarubi/config/ws/TomcatWebSocketConfig.java) | Registra el contenedor WebSocket de Tomcat para compatibilidad con OkHttp |
 | [security/ws/JwtChannelInterceptor.java](../src/main/java/com/cocinarubi/presentation/security/ws/JwtChannelInterceptor.java) | Valida JWT en CONNECT y verifica rol en SUBSCRIBE/SEND |
-| [event/ws/PedidoWebActualizadoEvent.java](../src/main/java/com/cocinarubi/event/ws/PedidoWebActualizadoEvent.java) | Evento de dominio que dispara el broadcast |
-| [event/ws/PedidoWebSocketListener.java](../src/main/java/com/cocinarubi/event/ws/PedidoWebSocketListener.java) | Escucha el evento post-commit y envía el broadcast |
-| [controller/sockets/WsPedidoWebController.java](../src/main/java/com/cocinarubi/presentation/controller/sockets/WsPedidoWebController.java) | Entrega el snapshot inicial al suscribirse |
-| [domain/service/PedidoService.java](../src/main/java/com/cocinarubi/domain/service/PedidoService.java) | Publica el evento tras save, marcarImpreso y delete |
-| [dao/PedidoRepository.java](../src/main/java/com/cocinarubi/dao/PedidoRepository.java) | Queries derivadas para filtrar pedidos WEB sin imprimir |
+| [event/ws/PedidoWebActualizadoEvent.java](../src/main/java/com/cocinarubi/event/ws/PedidoWebActualizadoEvent.java) | Evento de dominio: lleva `TipoEventoWeb` + `idsPedidos` para los deltas |
+| [event/ws/TipoEventoWeb.java](../src/main/java/com/cocinarubi/event/ws/TipoEventoWeb.java) | Enum con los 4 tipos de delta (NUEVO, IMPRESO, ELIMINADO, ACTUALIZADO) |
+| [event/ws/PedidoWebSocketListener.java](../src/main/java/com/cocinarubi/event/ws/PedidoWebSocketListener.java) | Escucha post-commit, agenda el broadcast con debounce de 300 ms y emite deltas |
+| [presentation/dto/response/PedidoWebDeltaDTO.java](../src/main/java/com/cocinarubi/presentation/dto/response/PedidoWebDeltaDTO.java) | Contrato del mensaje incremental |
+| [controller/sockets/WsPedidoWebController.java](../src/main/java/com/cocinarubi/presentation/controller/sockets/WsPedidoWebController.java) | Entrega el snapshot inicial al suscribirse (shape distinto al delta) |
+| [domain/service/PedidoService.java](../src/main/java/com/cocinarubi/domain/service/PedidoService.java) | Publica eventos con tipo correcto; `findDtoParaDeltaWeb` usa `@EntityGraph` para evitar N+1 |
+| [domain/service/web/PedidoWebService.java](../src/main/java/com/cocinarubi/domain/service/web/PedidoWebService.java) | `confirmarACocina` publica un solo evento con los N ids del lote (tipo `NUEVO`) |
+| [domain/service/MercadoPagoService.java](../src/main/java/com/cocinarubi/domain/service/MercadoPagoService.java) | Webhook aprobado publica delta `ACTUALIZADO` |
+| [dao/PedidoRepository.java](../src/main/java/com/cocinarubi/dao/PedidoRepository.java) | `findByIdConRelaciones` con `@EntityGraph` para el delta sin N+1 |

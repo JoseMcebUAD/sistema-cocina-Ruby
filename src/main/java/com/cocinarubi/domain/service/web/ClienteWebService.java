@@ -52,7 +52,6 @@ import java.util.UUID;
 public class ClienteWebService implements IClienteWebService {
 
     private static final Logger log = LoggerFactory.getLogger(ClienteWebService.class);
-    private static final int LOOKUP_LIMIT = 1;
     private static final int MAX_SIZE_ANONIMO = 5;
 
     private final ClienteRepository clienteRepository;
@@ -158,6 +157,7 @@ public class ClienteWebService implements IClienteWebService {
                         // OrdenRuta: ventana horaria de reparto del grupo
                         .horaLlegadaDesde(r.getOrdenRuta() != null ? r.getOrdenRuta().getHoraLlegadaDesde() : null)
                         .horaLlegadaHasta(r.getOrdenRuta() != null ? r.getOrdenRuta().getHoraLlegadaHasta() : null)
+                        .tiempoEstimadoMin(r.getOrdenRuta() != null ? r.getOrdenRuta().getTiempoEstimadoMin() : null)
                         .build())
                 .toList();
     }
@@ -176,33 +176,43 @@ public class ClienteWebService implements IClienteWebService {
                         // OrdenRuta: ventana horaria de reparto del grupo
                         .horaLlegadaDesde(r.getOrdenRuta() != null ? r.getOrdenRuta().getHoraLlegadaDesde() : null)
                         .horaLlegadaHasta(r.getOrdenRuta() != null ? r.getOrdenRuta().getHoraLlegadaHasta() : null)
+                        .tiempoEstimadoMin(r.getOrdenRuta() != null ? r.getOrdenRuta().getTiempoEstimadoMin() : null)
                         .build())
                 .toList();
     }
 
     /**
-     * Historial paginado del cliente. Si el dispositivo ya tiene una cuenta vinculada
-     * (detectado vía el primer pedido con idUsuarioWeb no nulo), delega a la consulta
-     * combinada que incluye todos los dispositivos de la cuenta; si no, usa solo el uuid.
-     * La detección no requiere migración: aprovecha que AsociarPedidosEvent ya escribió
-     * idUsuarioWeb en los pedidos anteriores del dispositivo.
-     * Para dispositivos anónimos el size efectivo se limita a MAX_SIZE_ANONIMO
-     * independientemente del valor solicitado, para que la restricción no pueda
-     * bypassearse llamando directamente al endpoint con ?size=100.
+     * Historial paginado del cliente. Si el dispositivo tiene una sesión de cuenta ABIERTA,
+     * delega a la consulta combinada que incluye todos los dispositivos de la cuenta; si no,
+     * usa solo el uuid y limita el resultado a MAX_SIZE_ANONIMO pedidos totales: se capa
+     * {@code size} aunque pidan {@code ?size=100} y se devuelve página vacía para cualquier
+     * {@code page > 0}, para que la restricción "últimos 5" no se pueda bypassear paginando
+     * ni llamando al endpoint directamente.
+     *
+     * <p>La sesión se lee de {@code cliente.idCuentaClienteWeb}. Antes se deducía del primer
+     * pedido con {@code idUsuarioWeb} no nulo, y como ese sello no se borra nunca, un
+     * dispositivo que alguna vez inició sesión seguía viendo el historial completo de la
+     * cuenta después de cerrarla, con el tope anónimo desactivado.</p>
      */
     @Override
     @Transactional(readOnly = true)
     public Page<PedidoResponseDTO> ultimosPedidos(String uuidCliente, Pageable pageable) {
-        // PedidoRepository: busca el primer pedido del dispositivo con idUsuarioWeb no nulo
-        List<Integer> ids = pedidoRepository.findIdUsuarioWebByUuidCliente(
-                uuidCliente, PageRequest.of(0, LOOKUP_LIMIT));
-        if (!ids.isEmpty()) {
-            return ultimosPedidosCuenta(uuidCliente, ids.get(0), pageable);
+        // ClienteRepository: la cuenta con sesión abierta en este dispositivo, o null si es invitado
+        Integer idCuentaActiva = clienteRepository.findByUuidCliente(uuidCliente)
+                .map(Cliente::getIdCuentaClienteWeb)
+                .orElse(null);
+        if (idCuentaActiva != null) {
+            return ultimosPedidosCuenta(uuidCliente, idCuentaActiva, pageable);
         }
-        // Dispositivo anónimo: cap silencioso a MAX_SIZE_ANONIMO
+        // Dispositivo anónimo: cap total a MAX_SIZE_ANONIMO. Cualquier page > 0 devuelve
+        // una página vacía con last=true para que el cliente deje de paginar; el frontend
+        // ya oculta "Ver más" para anónimos, esto cierra el bypass vía API directa.
         Pageable pageableAnonimo = PageRequest.of(
                 pageable.getPageNumber(),
                 Math.min(pageable.getPageSize(), MAX_SIZE_ANONIMO));
+        if (pageableAnonimo.getPageNumber() > 0) {
+            return Page.empty(pageableAnonimo);
+        }
         return pedidoRepository
                 .findPorUuidClientePaginado(uuidCliente, pageableAnonimo)
                 .map(pedidoMapper::toResponseDTO);
@@ -270,6 +280,15 @@ public class ClienteWebService implements IClienteWebService {
         if (dto.getUuidCliente() != null && !dto.getUuidCliente().isBlank()) {
             eventPublisher.publishEvent(
                     new AsociarPedidosEvent(this, dto.getUuidCliente(), cuenta.getIdCuentaClienteWeb()));
+
+            // Registrarse deja la sesión abierta en este dispositivo, igual que el login:
+            // sin esto el recién registrado contaría como invitado y vería solo 5 pedidos.
+            final Integer idCuenta = cuenta.getIdCuentaClienteWeb();
+            clienteRepository.findByUuidCliente(dto.getUuidCliente())
+                    .ifPresent(cliente -> {
+                        cliente.setIdCuentaClienteWeb(idCuenta);
+                        clienteRepository.save(cliente);
+                    });
         }
         return aResponseDTO(cuenta);
     }
@@ -360,11 +379,20 @@ public class ClienteWebService implements IClienteWebService {
         }
         cliente.setSessionTokenHash(HashUtils.sha256Hex(tokenPlano));
         cliente.setTokenExpiracion(now.plusDays(7));
+        // Marca la sesión como autenticada: es lo que lee ultimosPedidos() para decidir si este
+        // dispositivo ve el historial completo de la cuenta o solo los últimos 5 como invitado.
+        cliente.setIdCuentaClienteWeb(cuenta.getIdCuentaClienteWeb());
         clienteRepository.save(cliente);
 
-        // Delega la publicación del evento a asociarPedidosAlRegistrarse, que tiene su propio
-        // @Transactional; el listener @AFTER_COMMIT requiere una transacción activa al publicar.
-        asociarPedidosAlRegistrarse(uuid, cuenta.getIdCuentaClienteWeb());
+        // Reclama los pedidos que el dispositivo hizo como invitado.
+        //
+        // Antes esto llamaba a asociarPedidosAlRegistrarse(), confiando en su @Transactional.
+        // No funcionaba: al ser una llamada del objeto a sí mismo no pasa por el proxy de
+        // Spring, así que la anotación no se aplicaba, no había transacción activa y el
+        // listener @TransactionalEventListener(AFTER_COMMIT) descartaba el evento en silencio.
+        // Resultado: ningún login asociaba nada y el historial cross-device quedaba vacío.
+        // PedidoRepository: bulk UPDATE @Transactional propio; no toca los ya reclamados por otra cuenta
+        pedidoRepository.asociarPedidosAUsuarioWeb(uuid, cuenta.getIdCuentaClienteWeb());
 
         // El snapshot viaja en la respuesta del login para que el front restaure
         // contacto y carrito al entrar desde otro dispositivo (CA4).
@@ -390,6 +418,10 @@ public class ClienteWebService implements IClienteWebService {
                     // justo cuando encuentra el anterior vencido, así que el invitado sigue
                     // pidiendo con el mismo `uuid_cliente` y no pierde su historial.
                     cliente.setTokenExpiracion(LocalDateTime.now().minusSeconds(1));
+                    // Cierra la sesión de cuenta: a partir de aquí el dispositivo vuelve a ser
+                    // un invitado y ultimosPedidos() le aplica el tope de 5 sobre sus propios
+                    // pedidos, en vez de darle el historial completo de la cuenta.
+                    cliente.setIdCuentaClienteWeb(null);
                     clienteRepository.save(cliente);
                 });
     }

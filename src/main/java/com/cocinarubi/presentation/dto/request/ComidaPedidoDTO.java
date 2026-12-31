@@ -28,6 +28,14 @@ public class ComidaPedidoDTO {
     @JsonProperty("complementos")
     private List<ComplementoPedidoDTO> complementos = new ArrayList<>();
 
+    /**
+     * Sustituciones de complementos predeterminados solicitadas por el cliente.
+     * Solo aplica cuando la comida tiene {@code permiteSwapPredeterminados = true}.
+     * Lista vacía (o ausente) cuando no hay ningún swap — el DTO antiguo no lo manda.
+     */
+    @JsonProperty("swaps")
+    private List<ComplementoSwapPedidoDTO> swaps = new ArrayList<>();
+
     @JsonProperty("descuento")
     private boolean descuento;
 
@@ -74,4 +82,9 @@ public class ComidaPedidoDTO {
 
     public String getNota() { return nota; }
     public void setNota(String nota) { this.nota = nota; }
+
+    public List<ComplementoSwapPedidoDTO> getSwaps() { return swaps; }
+    public void setSwaps(List<ComplementoSwapPedidoDTO> swaps) {
+        this.swaps = swaps != null ? swaps : new ArrayList<>();
+    }
 }

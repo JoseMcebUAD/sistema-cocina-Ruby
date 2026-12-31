@@ -935,4 +935,34 @@ public class PedidoRestTest {
                 "Mensaje esperado contiene 'mayor a cero': " + body.get("message").asText());
         System.out.println("[OK] ST-HU3 descuento=true sin precioDescuento → 400: " + body.get("message").asText());
     }
+
+    @Test
+    @Order(34)
+    @DisplayName("POST /pedido COCINA - comida con complementos:[] debe retornar 201 (CA3 card-114)")
+    public void save_cocina_comidaSinComplementos_retorna201() throws Exception {
+        // Junta 22-dic: no seleccionar complementos es un comportamiento válido.
+        // Este test verifica que el backend ya acepta complementos:[] sin error 400.
+        String json = String.format(Locale.US, """
+                {
+                  "metodoPagoPrincipal": "EFECTIVO",
+                  "tipoPedido": "MOSTRADOR",
+                  "pedidoCreadoDesde": "COCINA",
+                  "nombreCliente": "Test Sin Complementos",
+                  "comidas": [
+                    {"idComida":%d,"precioUnitario":90.00,"tamanoPorcion":"ENTERA","complementos":[]}
+                  ],
+                  "desayunos": [], "basicos": [], "productosCocina": [],
+                  "saltarConfirmacion": true
+                }
+                """, testComidaLimiteId);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/pedido", HttpMethod.POST, new HttpEntity<>(json, authHeaders), String.class);
+
+        assertEquals(HttpStatus.CREATED, response.getStatusCode());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        JsonNode complementos = data.get("comidas").get(0).get("complementos");
+        assertEquals(0, complementos.size(), "Pedido sin complementos debe persistirse con lista vacía");
+        System.out.println("[OK] ST-CARD114 complementos:[] → 201");
+    }
 }

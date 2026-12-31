@@ -5,6 +5,7 @@ import com.cocinarubi.DBConstants.PedidoCreadoDesde;
 import com.cocinarubi.domain.entity.Pedido;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -13,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
 
@@ -57,18 +59,26 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
     /*SOCKETS */
 
     /**
-     * Pedidos sin imprimir del canal indicado que ya pasaron la ventana de prórroga.
-     * Filtra {@code confirmadoCocinaEn IS NOT NULL} para que los pedidos WEB todavía
-     * editables (dentro de los 3 min) no aparezcan en el dashboard de cocina.
+     * Pedidos sin imprimir del canal indicado que ya pasaron la ventana de prórroga,
+     * acotados al rango de fecha dado. Filtra {@code confirmadoCocinaEn IS NOT NULL}
+     * para que los pedidos WEB todavía editables (dentro de los 3 min) no aparezcan
+     * en el dashboard de cocina.
+     *
+     * <p>El rango se exige para alinear la lista con {@code count…Between}: sin él, el
+     * snapshot del topic STOMP arrastraba pedidos sin imprimir de días anteriores y la
+     * UI mostraba un total distinto al del badge.</p>
      */
     @Query("""
             SELECT p FROM Pedido p
             WHERE p.pedidoCreadoDesde = :creadoDesde
               AND p.impreso = false
               AND p.confirmadoCocinaEn IS NOT NULL
+              AND p.fechaExpedicionPedido BETWEEN :desde AND :hasta
             """)
-    List<Pedido> findByPedidoCreadoDesdeAndImpresoFalse(
-            @Param("creadoDesde") PedidoCreadoDesde pedidoCreadoDesde);
+    List<Pedido> findByPedidoCreadoDesdeAndImpresoFalseAndFechaExpedicionPedidoBetween(
+            @Param("creadoDesde") PedidoCreadoDesde pedidoCreadoDesde,
+            @Param("desde") LocalDateTime desde,
+            @Param("hasta") LocalDateTime hasta);
 
     /**
      * Pedidos WEB que siguen dentro de la ventana de prórroga pero cuyo límite ya expiró.
@@ -118,6 +128,38 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer> {
     @Modifying
     @Query("UPDATE Pedido p SET p.impreso = true WHERE p.idPedido = :id AND p.impreso = false")
     int marcarImpresoSiNoImpreso(@Param("id") int id);
+
+    /**
+     * Carga un pedido con una selección de relaciones pre-fetched para el mapper
+     * STOMP. Usado por el listener de {@code /pedido-web/lista} al construir los
+     * deltas {@code NUEVO}/{@code ACTUALIZADO}.
+     *
+     * <p>El {@code @EntityGraph} pre-carga <b>una sola</b> colección {@code @OneToMany}
+     * ({@code comidasPedido}, la de mayor peso) más las tres relaciones {@code @OneToOne}
+     * del bloque de entrega. Las otras colecciones {@code @OneToMany} ({@code desayunosPedido},
+     * {@code basicosPedido}, {@code productosCocina}, {@code tarifasEspeciales},
+     * {@code ofertasPedido}) y las colecciones de segundo nivel
+     * ({@code comidasPedido.complementos}, {@code basicosPedido.extras}) quedan LAZY y se
+     * resuelven dentro de la sesión abierta por {@code @Transactional(readOnly=true)} del
+     * caller.</p>
+     *
+     * <p><b>Por qué solo un bag</b>: {@code Pedido} tiene 6 {@code @OneToMany} mapeadas
+     * como {@code List} en Java, lo que Hibernate trata como "bags". Hibernate rechaza
+     * hacer {@code JOIN FETCH} sobre más de un bag en la misma JPQL ({@code MultipleBagFetchException}),
+     * y aunque funcione para un solo row, genera un producto cartesiano que puede duplicar
+     * ítems en la vista del operador. Cargar un solo bag evita el problema; para un único
+     * pedido el costo total se reduce de ~N queries (sin EntityGraph) a ~5-6 queries
+     * (una por tipo de colección restante), lo que es el perfil operativo esperado para
+     * un delta puntual.</p>
+     */
+    @EntityGraph(attributePaths = {
+            "comidasPedido",
+            "pedidoDomicilio",
+            "pedidoDomicilioCocina",
+            "pedidoCocina"
+    })
+    @Query("SELECT p FROM Pedido p WHERE p.idPedido = :id")
+    Optional<Pedido> findByIdConRelaciones(@Param("id") int id);
 
     /**
      * Conteo del dashboard mobile: solo pedidos ya confirmados a cocina

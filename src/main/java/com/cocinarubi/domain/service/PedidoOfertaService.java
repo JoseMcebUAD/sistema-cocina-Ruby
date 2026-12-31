@@ -100,8 +100,7 @@ public class PedidoOfertaService {
                 ofertasOrdenadas,
                 pedido.getComidasPedido(),
                 pedido.getProductosCocina(),
-                pedido.getBasicosPedido(),
-                pedido.getCombosPedido());
+                pedido.getBasicosPedido());
     }
 
     /**
@@ -142,8 +141,7 @@ public class PedidoOfertaService {
                 ofertasOrdenadas,
                 pedido.getComidasPedido(),
                 pedido.getProductosCocina(),
-                pedido.getBasicosPedido(),
-                pedido.getCombosPedido());
+                pedido.getBasicosPedido());
     }
 
     /**

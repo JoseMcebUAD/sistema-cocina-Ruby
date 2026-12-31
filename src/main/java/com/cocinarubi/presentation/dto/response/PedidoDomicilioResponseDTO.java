@@ -10,6 +10,16 @@ public class PedidoDomicilioResponseDTO {
     private String codigo;
     private BigDecimal tarifa;
 
+    /**
+     * Minutos estimados de reparto de la ruta del pedido, tomados de su OrdenRuta.
+     *
+     * <p>Viaja en el pedido —y no solo en /web/rutas— para que la confirmacion y el historial
+     * muestren el tiempo que se le prometio al cliente, aunque despues le cambien el horario a
+     * la zona. Null si el pedido no es a domicilio, si la ruta se borro del catalogo o si su
+     * grupo no tiene tiempo cargado.
+     */
+    private Integer tiempoEstimadoMin;
+
     public PedidoDomicilioResponseDTO() {}
 
     public PedidoDomicilioResponseDTO(int idRuta, String nombreRuta, String direccion, String codigo) {
@@ -33,4 +43,7 @@ public class PedidoDomicilioResponseDTO {
 
     public BigDecimal getTarifa() { return tarifa; }
     public void setTarifa(BigDecimal tarifa) { this.tarifa = tarifa; }
+
+    public Integer getTiempoEstimadoMin() { return tiempoEstimadoMin; }
+    public void setTiempoEstimadoMin(Integer tiempoEstimadoMin) { this.tiempoEstimadoMin = tiempoEstimadoMin; }
 }

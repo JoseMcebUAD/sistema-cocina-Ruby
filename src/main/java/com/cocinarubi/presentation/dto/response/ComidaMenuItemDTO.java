@@ -27,6 +27,8 @@ public class ComidaMenuItemDTO {
     private boolean descuentoActivo;
     private String descripcionDescuento;
     private BigDecimal precioDescuento;
+    // Habilita la UI de intercambio de complementos predeterminados en el menú web
+    private boolean permiteSwapPredeterminados;
 
     public ComidaMenuItemDTO() {}
 
@@ -84,4 +86,7 @@ public class ComidaMenuItemDTO {
 
     public BigDecimal getPrecioDescuento() { return precioDescuento; }
     public void setPrecioDescuento(BigDecimal precioDescuento) { this.precioDescuento = precioDescuento; }
+
+    public boolean isPermiteSwapPredeterminados() { return permiteSwapPredeterminados; }
+    public void setPermiteSwapPredeterminados(boolean permiteSwapPredeterminados) { this.permiteSwapPredeterminados = permiteSwapPredeterminados; }
 }

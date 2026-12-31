@@ -317,6 +317,21 @@ public class ClienteWebController {
                 .path("/")
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookieToken.toString());
+
+        // También se retira la identidad del dispositivo. `uuid_cliente` dura un año y es
+        // HttpOnly, y `resolverUuid()` la prefiere por encima del uuid que manda el front:
+        // mientras siguiera puesta, el navegador no podía dejar de ser el mismo dispositivo
+        // aunque generase un uuid nuevo, y el historial de quien cerró sesión se seguía
+        // viendo. Al borrarla, la próxima POST /web/sesion da de alta un invitado limpio.
+        ResponseCookie cookieUuid = ResponseCookie.from("uuid_cliente", "")
+                .httpOnly(true)
+                .secure(true)
+                .sameSite("None")
+                .maxAge(Duration.ZERO)
+                .path("/")
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookieUuid.toString());
+
         return ResponseEntity.ok(ApiResponse.exito(200, "Sesión cerrada correctamente", null));
     }
 

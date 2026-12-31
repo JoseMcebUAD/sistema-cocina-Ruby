@@ -1,5 +1,6 @@
 package com.cocinarubi.domain.entity;
 
+import com.cocinarubi.DBConstants.EstadoSuscripcion;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -63,8 +64,23 @@ public class SuscripcionSemanal {
     @Column(name = "codigo_recuperacion", nullable = false, unique = true, length = 30)
     private String codigoRecuperacion;
 
+    /**
+     * Se conserva junto a {@link #estado} porque lo leen 26 puntos del código.
+     * Los dos tienen que contar lo mismo: {@code activo == (estado == ACTIVA)}.
+     * Para mantenerlos en sintonía sin depender de que cada llamador se acuerde,
+     * usar {@link #marcarActiva()} y {@link #marcarPendienteDePago()} en lugar de
+     * tocar cualquiera de los dos a mano.
+     */
     @Column(name = "activo", nullable = false)
     private boolean activo;
+
+    /**
+     * Distingue «comprada, esperando que la cocina confirme el pago» de
+     * «habilitada» (CARD-149). El cobro se acuerda fuera del sistema.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "estado", nullable = false, length = 15)
+    private EstadoSuscripcion estado;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "origen", nullable = false, length = 10)
@@ -100,5 +116,33 @@ public class SuscripcionSemanal {
     public void addComida(SuscripcionSemanalComida item) {
         item.setSuscripcionSemanal(this);
         this.comidas.add(item);
+    }
+
+    // ── Estado (CARD-149) ────────────────────────────────────────────────────
+
+    /** La cocina confirmó el pago: habilita la suscripción. */
+    public void marcarActiva() {
+        this.estado = EstadoSuscripcion.ACTIVA;
+        this.activo = true;
+    }
+
+    /**
+     * Vuelve a dejarla a la espera de que la cocina confirme el pago.
+     *
+     * <p>Es también lo que ocurre al apagar una activa: con dos estados no existe
+     * «cancelada», así que apagarla la devuelve a pendiente.
+     */
+    public void marcarPendienteDePago() {
+        this.estado = EstadoSuscripcion.PENDIENTE_PAGO;
+        this.activo = false;
+    }
+
+    /** Aplica el estado que corresponde al flag, para los flujos que aún razonan con el booleano. */
+    public void sincronizarEstadoDesdeActivo(boolean activo) {
+        if (activo) {
+            marcarActiva();
+        } else {
+            marcarPendienteDePago();
+        }
     }
 }

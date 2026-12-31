@@ -6,6 +6,8 @@ import com.cocinarubi.DBConstants.TipoEntidadOferta;
 import com.cocinarubi.domain.entity.*;
 import com.cocinarubi.domain.model.OfertaAplicacion;
 import com.cocinarubi.domain.service.OfertaMatcherService;
+import com.cocinarubi.presentation.dto.request.LineaCocinaPedidoDTO;
+import com.cocinarubi.presentation.dto.request.OfertaCocinaPedidoDTO;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -68,11 +70,6 @@ public class OfertaMatcherServiceTest {
         return BasicoPedido.builder().basico(b).precioUnitario(BigDecimal.valueOf(precio)).build();
     }
 
-    private ComboPedido comboPedido(int idCombo, double precio) {
-        Combo c = Combo.builder().idCombo(idCombo).descripcion("Combo #" + idCombo).build();
-        return ComboPedido.builder().combo(c).precioUnitario(BigDecimal.valueOf(precio)).cantidad(1).build();
-    }
-
     // -------------------------------------------------------------------------
     // CA1 — COMIDA_ESPECIFICA + PRODUCTO_POR_CATEGORIA
     // -------------------------------------------------------------------------
@@ -90,7 +87,7 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(cp), List.of(pcp), List.of(), List.of(), List.of(o));
+                List.of(cp), List.of(pcp), List.of(), List.of(o));
 
         assertEquals(1, result.size());
         assertEquals(BigDecimal.valueOf(60.0), result.get(0).getPrecioAplicado());
@@ -116,7 +113,7 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(cp), List.of(pcp), List.of(), List.of(), List.of(o));
+                List.of(cp), List.of(pcp), List.of(), List.of(o));
 
         assertEquals(1, result.size());
         assertEquals(BigDecimal.valueOf(55.0), result.get(0).getPrecioAplicado());
@@ -142,7 +139,7 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(cp1, cp2), List.of(pcp), List.of(), List.of(), List.of(o));
+                List.of(cp1, cp2), List.of(pcp), List.of(), List.of(o));
 
         assertEquals(1, result.size());
         assertEquals(3, result.get(0).getLineas().size());
@@ -152,28 +149,6 @@ public class OfertaMatcherServiceTest {
     // -------------------------------------------------------------------------
     // CA4 — 3 líneas de tipos distintos (COMIDA + BASICO + COMBO)
     // -------------------------------------------------------------------------
-
-    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
-    @Test
-    @DisplayName("CA4 - comida ESPECIAL + básico específico + combo específico → 1 aplicación")
-    void ca4_tresLineasDiferentes() {
-        ComidaPedido cp = comidaPedido(3, TipoComida.ESPECIAL, 55.0);
-        BasicoPedido bp = basicoPedido(6, 30.0);
-        ComboPedido combop = comboPedido(4, 80.0);
-
-        Oferta o = oferta(4, 140.0, 0, List.of(
-                linea(ModoMatchOferta.COMIDA_POR_TIPO, null, TipoComida.ESPECIAL, 1),
-                linea(ModoMatchOferta.BASICO_ESPECIFICO, 6, null, 1),
-                linea(ModoMatchOferta.COMBO_ESPECIFICO, 4, null, 1)
-        ));
-
-        List<OfertaAplicacion> result = matcher.detectar(
-                List.of(cp), List.of(), List.of(bp), List.of(combop), List.of(o));
-
-        assertEquals(1, result.size());
-        assertEquals(3, result.get(0).getLineas().size());
-        System.out.println("[OK] CA4 → 3 tipos distintos, 1 aplicación");
-    }
 
     // -------------------------------------------------------------------------
     // CA5 — Misma oferta aplicada 2 veces
@@ -194,7 +169,7 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(cp1, cp2), List.of(pcp1, pcp2), List.of(), List.of(), List.of(o));
+                List.of(cp1, cp2), List.of(pcp1, pcp2), List.of(), List.of(o));
 
         assertEquals(2, result.size());
         System.out.println("[OK] CA5 → oferta aplicada " + result.size() + " veces");
@@ -217,7 +192,7 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(cp), List.of(pcp), List.of(), List.of(), List.of(o));
+                List.of(cp), List.of(pcp), List.of(), List.of(o));
 
         assertTrue(result.isEmpty());
         System.out.println("[OK] CA6 → 0 aplicaciones (ESPECIAL no cumple regla FIJA)");
@@ -237,7 +212,7 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(), List.of(), List.of(bp), List.of(), List.of(o));
+                List.of(), List.of(), List.of(bp), List.of(o));
 
         assertEquals(1, result.size());
         assertEquals(TipoEntidadOferta.BASICO, result.get(0).getLineas().get(0).getTipoEntidad());
@@ -254,7 +229,7 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(), List.of(), List.of(bp), List.of(), List.of(o));
+                List.of(), List.of(), List.of(bp), List.of(o));
 
         assertTrue(result.isEmpty());
         System.out.println("[OK] BASICO_ESPECIFICO id diferente → 0 aplicaciones");
@@ -274,51 +249,10 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(), List.of(), List.of(bp), List.of(), List.of(o));
+                List.of(), List.of(), List.of(bp), List.of(o));
 
         assertEquals(1, result.size());
         System.out.println("[OK] BASICO_GENERAL → 1 aplicación");
-    }
-
-    // -------------------------------------------------------------------------
-    // COMBO_ESPECIFICO
-    // -------------------------------------------------------------------------
-
-    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
-    @Test
-    @DisplayName("COMBO_ESPECIFICO - idCombo exacto coincide → 1 aplicación")
-    void comboEspecifico_match() {
-        ComboPedido cp = comboPedido(7, 120.0);
-        Oferta o = oferta(7, 100.0, 0, List.of(
-                linea(ModoMatchOferta.COMBO_ESPECIFICO, 7, null, 1)
-        ));
-
-        List<OfertaAplicacion> result = matcher.detectar(
-                List.of(), List.of(), List.of(), List.of(cp), List.of(o));
-
-        assertEquals(1, result.size());
-        assertEquals(TipoEntidadOferta.COMBO, result.get(0).getLineas().get(0).getTipoEntidad());
-        System.out.println("[OK] COMBO_ESPECIFICO → 1 aplicación");
-    }
-
-    // -------------------------------------------------------------------------
-    // COMBO_GENERAL
-    // -------------------------------------------------------------------------
-
-    @Disabled("Matcher automático desactivado en CARD-16 — puede retomarse en el futuro")
-    @Test
-    @DisplayName("COMBO_GENERAL - cualquier combo coincide → 1 aplicación")
-    void comboGeneral_match() {
-        ComboPedido cp = comboPedido(33, 100.0);
-        Oferta o = oferta(8, 80.0, 0, List.of(
-                linea(ModoMatchOferta.COMBO_GENERAL, null, null, 1)
-        ));
-
-        List<OfertaAplicacion> result = matcher.detectar(
-                List.of(), List.of(), List.of(), List.of(cp), List.of(o));
-
-        assertEquals(1, result.size());
-        System.out.println("[OK] COMBO_GENERAL → 1 aplicación");
     }
 
     // -------------------------------------------------------------------------
@@ -335,7 +269,7 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(), List.of(pcp), List.of(), List.of(), List.of(o));
+                List.of(), List.of(pcp), List.of(), List.of(o));
 
         assertEquals(1, result.size());
         System.out.println("[OK] PRODUCTO_GENERAL → 1 aplicación");
@@ -360,7 +294,7 @@ public class OfertaMatcherServiceTest {
 
         // Se pasan ya ordenadas DESC por prioridad (igual que OfertaRepository.findActivasConLineas)
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(cp), List.of(), List.of(), List.of(), List.of(alta, baja));
+                List.of(cp), List.of(), List.of(), List.of(alta, baja));
 
         assertEquals(1, result.size());
         assertEquals(1, result.get(0).getOferta().getIdOferta(),
@@ -386,7 +320,7 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(cp), List.of(), List.of(), List.of(), List.of(o1, o2));
+                List.of(cp), List.of(), List.of(), List.of(o1, o2));
 
         assertEquals(1, result.size(), "Solo 1 oferta debe aplicar; la línea ya fue consumida");
         System.out.println("[OK] pool exhaustion → " + result.size() + " aplicación (sin duplicación)");
@@ -409,7 +343,7 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(cp), List.of(pcp), List.of(), List.of(), List.of(o));
+                List.of(cp), List.of(pcp), List.of(), List.of(o));
 
         assertEquals(1, result.size());
         // ahorro = (45 + 25) - 60 = 10
@@ -431,9 +365,116 @@ public class OfertaMatcherServiceTest {
         ));
 
         List<OfertaAplicacion> result = matcher.detectar(
-                List.of(), List.of(), List.of(), List.of(), List.of(o));
+                List.of(), List.of(), List.of(), List.of(o));
 
         assertTrue(result.isEmpty());
         System.out.println("[OK] pool vacío → 0 aplicaciones");
+    }
+
+    // -------------------------------------------------------------------------
+    // Nota del cliente en la oferta (bug #156)
+    //
+    // El modal web de un combo pide un comentario opcional -su única
+    // personalización- y hasta este arreglo se descartaba antes de salir del
+    // navegador. Acá se verifica el tramo del backend: que la nota del DTO
+    // llegue a la OfertaAplicacion, que es lo que después se persiste.
+    // -------------------------------------------------------------------------
+
+    /** Arma la selección explícita que manda el carrito web para una oferta. */
+    private OfertaCocinaPedidoDTO dtoOferta(int idOferta, String nota, TipoEntidadOferta tipo, Integer idProducto) {
+        LineaCocinaPedidoDTO linea = new LineaCocinaPedidoDTO();
+        linea.setTipoEntidad(tipo);
+        linea.setIdProducto(idProducto);
+
+        OfertaCocinaPedidoDTO dto = new OfertaCocinaPedidoDTO();
+        dto.setIdOferta(idOferta);
+        dto.setLineas(List.of(linea));
+        dto.setNota(nota);
+        return dto;
+    }
+
+    @Test
+    @DisplayName("aplicarCocina traslada la nota del cliente a la aplicación de la oferta")
+    void aplicarCocina_trasladaLaNota() {
+        ComidaPedido cp = comidaPedido(10, TipoComida.FIJA, 45.0);
+        Oferta o = oferta(1, 40.0, 0, List.of(
+                linea(ModoMatchOferta.COMIDA_ESPECIFICA, 10, null, 1)
+        ));
+
+        List<OfertaAplicacion> result = matcher.aplicarCocina(
+                List.of(dtoOferta(1, "sin cebolla", TipoEntidadOferta.COMIDA, 10)),
+                List.of(o),
+                List.of(cp), List.of(), List.of());
+
+        assertEquals(1, result.size());
+        assertEquals("sin cebolla", result.get(0).getNota());
+        System.out.println("[OK] nota del combo → " + result.get(0).getNota());
+    }
+
+    @Test
+    @DisplayName("una oferta sin nota deja la aplicación con nota null")
+    void aplicarCocina_sinNota_quedaNull() {
+        // La app de cocina no manda el campo y el cliente que no escribe nada
+        // tampoco: la oferta se guarda igual que antes de existir la columna.
+        ComidaPedido cp = comidaPedido(10, TipoComida.FIJA, 45.0);
+        Oferta o = oferta(1, 40.0, 0, List.of(
+                linea(ModoMatchOferta.COMIDA_ESPECIFICA, 10, null, 1)
+        ));
+
+        List<OfertaAplicacion> result = matcher.aplicarCocina(
+                List.of(dtoOferta(1, null, TipoEntidadOferta.COMIDA, 10)),
+                List.of(o),
+                List.of(cp), List.of(), List.of());
+
+        assertEquals(1, result.size());
+        assertNull(result.get(0).getNota());
+        System.out.println("[OK] oferta sin nota → null");
+    }
+
+    @Test
+    @DisplayName("cada oferta del pedido conserva su propia nota")
+    void aplicarCocina_notaPorOferta() {
+        // Dos combos distintos en el mismo pedido no pueden cruzarse las notas.
+        ComidaPedido cp1 = comidaPedido(10, TipoComida.FIJA, 45.0);
+        ComidaPedido cp2 = comidaPedido(11, TipoComida.FIJA, 45.0);
+        Oferta o1 = oferta(1, 40.0, 0, List.of(
+                linea(ModoMatchOferta.COMIDA_ESPECIFICA, 10, null, 1)
+        ));
+        Oferta o2 = oferta(2, 40.0, 0, List.of(
+                linea(ModoMatchOferta.COMIDA_ESPECIFICA, 11, null, 1)
+        ));
+
+        List<OfertaAplicacion> result = matcher.aplicarCocina(
+                List.of(
+                        dtoOferta(1, "sin cebolla", TipoEntidadOferta.COMIDA, 10),
+                        dtoOferta(2, "extra picante", TipoEntidadOferta.COMIDA, 11)),
+                List.of(o1, o2),
+                List.of(cp1, cp2), List.of(), List.of());
+
+        assertEquals(2, result.size());
+        assertEquals("sin cebolla", result.get(0).getNota());
+        assertEquals("extra picante", result.get(1).getNota());
+        System.out.println("[OK] notas independientes por oferta");
+    }
+
+    @Test
+    @DisplayName("la detección automática deja la nota en null: nadie la escribió")
+    void detectar_sinDto_notaNull() {
+        // Ese camino parte del pedido, no de una selección del cliente, así que
+        // no hay comentario que trasladar. Protege el constructor de 4 argumentos.
+        ComidaPedido cp = comidaPedido(10, TipoComida.FIJA, 45.0);
+        Oferta o = oferta(1, 40.0, 0, List.of(
+                linea(ModoMatchOferta.COMIDA_ESPECIFICA, 10, null, 1)
+        ));
+
+        OfertaAplicacion aplicacion = new OfertaAplicacion(
+                o, o.getPrecioOferta(), BigDecimal.valueOf(5.0),
+                matcher.aplicarCocina(
+                        List.of(dtoOferta(1, null, TipoEntidadOferta.COMIDA, 10)),
+                        List.of(o), List.of(cp), List.of(), List.of())
+                        .get(0).getLineas());
+
+        assertNull(aplicacion.getNota());
+        System.out.println("[OK] constructor sin nota → null");
     }
 }

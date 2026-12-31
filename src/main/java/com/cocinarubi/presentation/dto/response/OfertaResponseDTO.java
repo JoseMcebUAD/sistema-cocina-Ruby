@@ -1,5 +1,6 @@
 package com.cocinarubi.presentation.dto.response;
 
+import com.cocinarubi.DBConstants.TipoOferta;
 import com.cocinarubi.DBConstants.TipoPedido;
 
 import java.math.BigDecimal;
@@ -11,6 +12,7 @@ public class OfertaResponseDTO {
 
     private int idOferta;
     private String nombre;
+    private TipoOferta tipo;
     private String descripcion;
     private BigDecimal precioOferta;
     private int prioridad;
@@ -27,6 +29,9 @@ public class OfertaResponseDTO {
 
     public String getNombre() { return nombre; }
     public void setNombre(String nombre) { this.nombre = nombre; }
+
+    public TipoOferta getTipo() { return tipo; }
+    public void setTipo(TipoOferta tipo) { this.tipo = tipo; }
 
     public String getDescripcion() { return descripcion; }
     public void setDescripcion(String descripcion) { this.descripcion = descripcion; }

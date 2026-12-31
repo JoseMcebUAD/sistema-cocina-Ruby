@@ -1,11 +1,12 @@
 package com.cocinarubi.domain.service;
 
 import com.cocinarubi.Constants;
+import com.cocinarubi.DBConstants.EstadoSuscripcion;
 import com.cocinarubi.DBConstants.DiaSemana;
 import com.cocinarubi.DBConstants.Estatus;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
 import com.cocinarubi.DBConstants.TipoComida;
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.cocinarubi.dao.ClienteCuentaWebRepository;
 import com.cocinarubi.dao.ComidaRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
@@ -71,15 +72,23 @@ public class SuscripcionSemanalService {
     private final PaqueteTemplateService paqueteTemplateService;
     private final ClienteCuentaWebRepository clienteCuentaWebRepository;
     private final ComidaRepository comidaRepository;
+    /**
+     * Solo para leer el cupo ya gastado. La dependencia va en este sentido —y no al
+     * reves— porque PedidoSuscripcionService no conoce services, unicamente repos:
+     * asi la simulacion y el cobro comparten la formula del cupo sin ciclo entre beans.
+     */
+    private final PedidoSuscripcionService pedidoSuscripcion;
 
     public SuscripcionSemanalService(SuscripcionSemanalRepository suscripcionSemanalRepository,
                                      PaqueteTemplateService paqueteTemplateService,
                                      ClienteCuentaWebRepository clienteCuentaWebRepository,
-                                     ComidaRepository comidaRepository) {
+                                     ComidaRepository comidaRepository,
+                                     PedidoSuscripcionService pedidoSuscripcion) {
         this.suscripcionSemanalRepository = suscripcionSemanalRepository;
         this.paqueteTemplateService = paqueteTemplateService;
         this.clienteCuentaWebRepository = clienteCuentaWebRepository;
         this.comidaRepository = comidaRepository;
+        this.pedidoSuscripcion = pedidoSuscripcion;
     }
 
     @Transactional(readOnly = true)
@@ -121,6 +130,9 @@ public class SuscripcionSemanalService {
                 .metodoPago(dto.getMetodoPago())
                 .codigoRecuperacion(codigo)
                 .activo(dto.isActivo())
+                .estado(dto.isActivo()
+                        ? EstadoSuscripcion.ACTIVA
+                        : EstadoSuscripcion.PENDIENTE_PAGO)
                 .origen(dto.getOrigen())
                 .comidas(new ArrayList<>())
                 .build();
@@ -140,7 +152,10 @@ public class SuscripcionSemanalService {
         existente.setComidasPorDia(dto.getComidasPorDia());
         existente.setPrecioSuscripcion(dto.getPrecioSuscripcion());
         existente.setMetodoPago(dto.getMetodoPago());
-        existente.setActivo(dto.isActivo());
+        // Aca es donde la cocina habilita la suscripcion al recibir el pago. Se usa
+        // el helper y no setActivo para que el flag y el estado no se separen: son
+        // dos columnas que cuentan lo mismo (CARD-149).
+        existente.sincronizarEstadoDesdeActivo(dto.isActivo());
         return toResponseDTO(suscripcionSemanalRepository.save(existente));
     }
 
@@ -178,8 +193,9 @@ public class SuscripcionSemanalService {
      * del día es 0 (la subscripción se devuelve como activa pero no cubre
      * nada: el frontend puede explicar el motivo con el DTO de /mi-activa).
      *
-     * <p>No mira pedidos previos del día: la regla "no acumulable por día"
-     * entrará cuando se persista el consumo al crear el pedido (TODO).
+     * <p>Descuenta lo que la suscripción ya gastó hoy en otros pedidos
+     * ({@code suscripcion_consumo}), así que {@code cupoDiario} es el restante real
+     * y no el nominal del paquete.
      *
      * <p>Fuente autoritativa del monto: {@code comida.precioMedia} de la
      * entidad, no un precio que mande el cliente — así, cuando este endpoint
@@ -227,7 +243,11 @@ public class SuscripcionSemanalService {
             return response;
         }
 
-        int cupoRestante = sub.getComidasPorDia();
+        // Cupo REAL: el del paquete menos lo que ya se gasto hoy en otros pedidos.
+        // Antes se devolvia el nominal y el carrito prometia cobertura que el dia ya
+        // no tenia; es la regla «no acumulable por dia» que la HU03 dejo pendiente y
+        // que recien ahora tiene contra que contarse (tabla suscripcion_consumo).
+        int cupoRestante = pedidoSuscripcion.cupoDisponible(sub, hoy, 0);
         response.setCupoDiario(cupoRestante);
 
         if (itemsRequest == null || itemsRequest.isEmpty() || cupoRestante <= 0) return response;
@@ -235,7 +255,7 @@ public class SuscripcionSemanalService {
         // Pre-carga de comidas elegibles: hacer N lookups por línea gastaría una
         // consulta por item, y el carrito puede traer 6–8 sin sorpresa.
         Set<Integer> idsComida = itemsRequest.stream()
-                .filter(i -> i.getTipoProducto() == TipoLineaCombo.COMIDA)
+                .filter(i -> i.getTipoProducto() == CategoriaProducto.COMIDA)
                 .filter(i -> i.getTamano() != null && "MEDIA".equalsIgnoreCase(i.getTamano().trim()))
                 .map(SimularSuscripcionRequestDTO.Item::getIdProducto)
                 .filter(Objects::nonNull)
@@ -255,7 +275,7 @@ public class SuscripcionSemanalService {
             SimularSuscripcionResponseDTO.ItemCobertura cobertura = coberturas.get(i);
 
             if (cupoRestante <= 0) continue;
-            if (item.getTipoProducto() != TipoLineaCombo.COMIDA) continue;
+            if (item.getTipoProducto() != CategoriaProducto.COMIDA) continue;
             if (item.getTamano() == null || !"MEDIA".equalsIgnoreCase(item.getTamano().trim())) continue;
             if (item.getIdProducto() == null) continue;
             if (item.getCantidad() == null || item.getCantidad() <= 0) continue;
@@ -267,7 +287,13 @@ public class SuscripcionSemanalService {
             if (comida.getPrecioMedia() == null) continue;
 
             int unidades = Math.min(item.getCantidad(), cupoRestante);
-            BigDecimal monto = comida.getPrecioMedia().multiply(BigDecimal.valueOf(unidades));
+            // El mismo precio efectivo que usan CatalogoPedidoService.calcularTotal y
+            // PedidoSuscripcionService: con descuento activo la linea se cobra al
+            // precio rebajado, y cubrir el de lista descontaria mas de lo que vale.
+            BigDecimal precioEfectivo = comida.isDescuentoActivo() && comida.getPrecioDescuento() != null
+                    ? comida.getPrecioDescuento()
+                    : comida.getPrecioMedia();
+            BigDecimal monto = precioEfectivo.multiply(BigDecimal.valueOf(unidades));
             cobertura.setCantidadCubierta(unidades);
             cobertura.setMontoCubierto(monto);
             cupoRestante -= unidades;
@@ -306,6 +332,17 @@ public class SuscripcionSemanalService {
      *
      * <p>HU03 (no acumulable) y HU05 (solo clientes registrados) se insertarán
      * acá como validaciones adicionales antes del save.
+     *
+     * <p><b>La subscripción se crea inactiva.</b> El pago se acuerda fuera del
+     * sistema y la cocina la activa a mano desde el panel. Dos consecuencias que
+     * conviene tener presentes:
+     * <ul>
+     *   <li>{@code /web/suscripciones/mi-activa} no la devuelve hasta que la
+     *       activen: esa consulta exige {@code activo=true}.</li>
+     *   <li>La validación HU03 de "no acumulable" mira activas <b>y</b> pendientes,
+     *       justamente para que una compra sin confirmar no deje comprar de nuevo
+     *       (CARD-147).</li>
+     * </ul>
      */
     @Transactional
     public SuscripcionSemanalResponseDTO comprarPaquete(SuscripcionSemanalCompraRequestDTO dto) {
@@ -331,18 +368,41 @@ public class SuscripcionSemanalService {
                     HttpStatus.CONFLICT, ErrorCode.VALIDACION);
         }
 
-        // HU03: bloquea compras acumulables. Se aplica siempre que haya cuenta
-        // web asociada (sin importar origen) para que un admin que compra a
-        // nombre de un registrado tampoco acumule.
+        // HU03 (CARD-147): bloquea acumular el MISMO paquete. Se aplica siempre que
+        // haya cuenta web asociada (sin importar origen) para que un admin que compra
+        // a nombre de un registrado tampoco acumule.
+        //
+        // La regla es por paquete, no por cliente: tener el semanal no impide comprar
+        // uno distinto. Y mira tanto las activas como las pendientes, porque desde
+        // CARD-146 la compra nace inactiva y, si solo mirara el flag, el cliente
+        // podria comprar el mismo paquete muchas veces mientras la cocina no llega
+        // a ver la primera.
         if (dto.getIdCuentaClienteWeb() != null) {
             LocalDate hoy = LocalDate.now(Constants.ZONA_MERIDA);
             suscripcionSemanalRepository
-                    .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
-                            dto.getIdCuentaClienteWeb(), hoy)
-                    .ifPresent(activa -> {
-                        throw new BusinessException(
-                                "Ya tienes una subscripción activa hasta " + activa.getFechaExpiracion(),
-                                HttpStatus.CONFLICT, ErrorCode.SUBSCRIPCION_YA_ACTIVA);
+                    .findFirstByIdCuentaClienteWebAndIdPaqueteTemplateAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                            dto.getIdCuentaClienteWeb(), template.getIdPaqueteTemplate(), hoy)
+                    .ifPresent(existente -> {
+                        // Pendiente de pago: no hay nada que renovar todavia, la cocina
+                        // ni siquiera la confirmo. Bloquea sin ventana.
+                        if (!existente.isActivo()) {
+                            throw new BusinessException(
+                                    "Ya compraste '" + template.getNombre() + "' y está pendiente de que la"
+                                            + " cocina confirme tu pago. Coordínalo con ellos antes de comprar"
+                                            + " de nuevo.",
+                                    HttpStatus.CONFLICT, ErrorCode.SUBSCRIPCION_YA_ACTIVA);
+                        }
+                        // Activa: se deja renovar recien cuando le queda un dia o menos.
+                        // isAfter y no isBefore: si expira hoy o manana ya entra en la
+                        // ventana, asi el cliente puede encadenar sin quedarse un dia sin
+                        // servicio esperando a que caduque.
+                        if (existente.getFechaExpiracion().isAfter(hoy.plusDays(1))) {
+                            throw new BusinessException(
+                                    "Ya tienes '" + template.getNombre() + "' activa hasta "
+                                            + existente.getFechaExpiracion()
+                                            + ". Podrás renovarla el día antes de que venza.",
+                                    HttpStatus.CONFLICT, ErrorCode.SUBSCRIPCION_YA_ACTIVA);
+                        }
                     });
         }
 
@@ -366,7 +426,15 @@ public class SuscripcionSemanalService {
                 .precioSuscripcion(template.getPrecio())
                 .metodoPago(dto.getMetodoPago())
                 .codigoRecuperacion(generarCodigoAutomatico())
-                .activo(true)
+                // Nace INACTIVA a proposito. El cobro no ocurre dentro del sistema: el
+                // cliente arregla el pago con la cocina por WhatsApp, en efectivo o por
+                // transferencia, y es la cocina la que la activa a mano desde el panel
+                // de mobile cuando el dinero le llega. Antes nacia activa y cualquiera
+                // podia consumir una suscripcion sin haber pagado, hasta que alguien lo
+                // notara y la apagara. No hay plazo ni proceso automatico: el switch de
+                // la pantalla de suscripciones es el unico que la enciende.
+                .activo(false)
+                .estado(EstadoSuscripcion.PENDIENTE_PAGO)
                 .origen(origen)
                 // Snapshot del template (épica HU02):
                 .idPaqueteTemplate(template.getIdPaqueteTemplate())
@@ -379,7 +447,7 @@ public class SuscripcionSemanalService {
                 .build();
 
         // Snapshot inmutable de las comidas: clonamos id + nombre actual + cantidad.
-        Map<TipoLineaCombo, Map<Integer, String>> nombres =
+        Map<CategoriaProducto, Map<Integer, String>> nombres =
                 paqueteTemplateService.resolverNombresPara(Collections.singletonList(template));
         for (PaqueteTemplateComida linea : template.getComidas()) {
             String nombreAlMomento = nombres.getOrDefault(linea.getTipoProducto(), Map.of())
@@ -398,14 +466,10 @@ public class SuscripcionSemanalService {
 
     /** Parsea CSV "LUN,MAR,MIE" a Set<DiaSemana>. Asume CSV ya normalizado por el template service. */
     private Set<DiaSemana> parsearDias(String csv) {
-        Set<DiaSemana> dias = EnumSet.noneOf(DiaSemana.class);
-        if (csv == null || csv.isBlank()) return dias;
-        for (String token : csv.split(",")) {
-            String t = token.trim().toUpperCase();
-            if (t.isEmpty()) continue;
-            dias.add(DiaSemana.valueOf(t));
-        }
-        return dias;
+        // Delega en Constants para que la simulacion del checkout y el consumo que
+        // persiste PedidoSuscripcionService lean el CSV con el mismo parser: si
+        // divergieran, el carrito podria prometer un dia que el cobro no reconoce.
+        return Constants.parsearDiasSemana(csv);
     }
 
     /** Devuelve la fechaBase si es día habilitado; si no, el siguiente día habilitado. */
@@ -464,6 +528,12 @@ public class SuscripcionSemanalService {
                 entidad.isActivo(),
                 entidad.getOrigen()
         );
+        // Las filas legacy anteriores a la V76 ya quedaron pobladas por la migracion,
+        // pero una entidad construida en memoria (tests, flujos que no pasan por el
+        // builder) puede traerlo en null: se deriva del flag para no exponer un hueco.
+        dto.setEstado(entidad.getEstado() != null
+                ? entidad.getEstado()
+                : (entidad.isActivo() ? EstadoSuscripcion.ACTIVA : EstadoSuscripcion.PENDIENTE_PAGO));
         dto.setIdPaqueteTemplate(entidad.getIdPaqueteTemplate());
         dto.setIdCuentaClienteWeb(entidad.getIdCuentaClienteWeb());
         dto.setFechaInicio(entidad.getFechaInicio());

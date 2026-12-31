@@ -21,10 +21,12 @@ import com.cocinarubi.domain.service.AltaDemandaService;
 import com.cocinarubi.domain.service.CatalogoPedidoService;
 import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
+import com.cocinarubi.domain.service.PedidoSuscripcionService;
 import com.cocinarubi.domain.service.PedidoService;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
+import com.cocinarubi.event.ws.TipoEventoWeb;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.exception.ErrorCode;
 import com.cocinarubi.presentation.dto.request.PedidoDomicilioDTO;
@@ -97,6 +99,7 @@ public class PedidoWebService extends PedidoService {
                             ApplicationEventPublisher eventPublisher,
                             TarifaEspecialRepository tarifaEspecialRepository,
                             PedidoOfertaService pedidoOferta,
+                            PedidoSuscripcionService pedidoSuscripcion,
                             ClienteRepository clienteRepository,
                             HorarioAtencionRepository horarioRepo,
                             RutaService rutaService,
@@ -105,7 +108,8 @@ public class PedidoWebService extends PedidoService {
                             MercadoPagoService mercadoPagoService,
                             AltaDemandaService altaDemandaService) {
         super(pedidoRepository, pedidoValidation, pedidoConfirmation, pedidoMapper,
-                catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta);
+                catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta,
+                pedidoSuscripcion);
         this.pedidoRepository = pedidoRepository;
         this.clienteRepository = clienteRepository;
         this.horarioRepo = horarioRepo;
@@ -121,12 +125,15 @@ public class PedidoWebService extends PedidoService {
      * Cierra la ventana de prórroga de un lote de pedidos: sella su
      * {@code confirmadoCocinaEn}, dispara un único {@link PedidoWebActualizadoEvent}
      * para refrescar el dashboard mobile y un {@link PedidoAutoImpresionJefaEvent}
-     * por cada pedido en EFECTIVO para que la jefa imprima su ticket final.
+     * por cada pedido en EFECTIVO o MERCADO_PAGO para que la jefa imprima su ticket.
      *
      * <p>Lo llama {@code VentanaConfirmacionScheduler} cuando detecta pedidos cuyo
      * sello de creación supera {@link #VENTANA_CONFIRMACION_MINUTOS}. El broadcast
      * STOMP sale una sola vez por ciclo aunque se confirmen N pedidos, para no
-     * inundar al cliente del WebSocket con N copias del mismo "pedidos cambiaron".
+     * inundar al cliente del WebSocket con N copias del mismo "pedidos cambiaron".</p>
+     *
+     * <p>HU37: MERCADO_PAGO se imprime aquí (no en el webhook) para que el ticket
+     * llegue al mismo tiempo que el pedido aparece en la cola de cocina.</p>
      */
     @Transactional
     public void confirmarACocina(List<Pedido> pedidos) {
@@ -138,12 +145,17 @@ public class PedidoWebService extends PedidoService {
         }
         pedidoRepository.saveAll(pedidos);
 
-        // Un único refresh del listado de pedidos WEB sin imprimir (contador + lista)
-        eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+        // Un único evento con los N ids del batch — el listener desgrana un delta NUEVO por pedido
+        List<Integer> idsConfirmados = pedidos.stream().map(Pedido::getIdPedido).toList();
+        eventPublisher.publishEvent(
+                new PedidoWebActualizadoEvent(this, TipoEventoWeb.NUEVO, idsConfirmados));
 
-        // Auto-impresión: mismo criterio que antes en save() — solo EFECTIVO
+        // HU37: auto-impresión para EFECTIVO y MERCADO_PAGO al sellar la ventana.
+        // MP difiere la impresión al scheduler (en vez de disparar al webhook) para
+        // que el ticket llegue al mismo tiempo que el pedido aparece en la cola.
         for (Pedido pedido : pedidos) {
-            if (MetodoPago.EFECTIVO.equals(pedido.getMetodoPagoPrincipal())) {
+            if (MetodoPago.EFECTIVO.equals(pedido.getMetodoPagoPrincipal())
+                    || MetodoPago.MERCADO_PAGO.equals(pedido.getMetodoPagoPrincipal())) {
                 eventPublisher.publishEvent(
                         new PedidoAutoImpresionJefaEvent(this, pedido.getIdPedido()));
             }
@@ -163,7 +175,6 @@ public class PedidoWebService extends PedidoService {
         String uuidAutenticado = verificarTokenWeb(dto);
         // Evita que el cliente cree pedidos a nombre de otro cliente enviando uuidCliente en el body
         dto.setUuidCliente(uuidAutenticado);
-        sincronizarNombreCliente(dto);
         verificarHorarioModalidad(dto);
         verificarRutaGeneral(dto);
         verificarUbicacionDomicilio(dto);
@@ -178,7 +189,6 @@ public class PedidoWebService extends PedidoService {
         verificarOwnership(id, uuidAutenticado);
         // Evita que el cliente cambie el uuidCliente del pedido desde el body
         dto.setUuidCliente(uuidAutenticado);
-        sincronizarNombreCliente(dto);
         verificarMetodoPagoInmutable(id, dto);
         verificarVentanaEdicion(id);
         // HU34: una vez confirmado el pago MP solo se puede tocar el comentario.
@@ -210,13 +220,6 @@ public class PedidoWebService extends PedidoService {
             resultado.setNuevoInitPointMP(pref.getInitPoint());
         }
         return resultado;
-    }
-
-    private void sincronizarNombreCliente(PedidoRequestDTO dto) {
-        String nombre = dto.getNombreCliente();
-        if (nombre == null || nombre.isBlank()) return;
-        clienteRepository.findByUuidCliente(dto.getUuidCliente())
-                .ifPresent(c -> c.setNombre(nombre));
     }
 
     /**
@@ -422,8 +425,7 @@ public class PedidoWebService extends PedidoService {
                 dto.getComidas().size() != pedido.getComidasPedido().size()
                         || dto.getDesayunos().size() != pedido.getDesayunosPedido().size()
                         || dto.getBasicos().size() != pedido.getBasicosPedido().size()
-                        || dto.getProductosCocina().size() != pedido.getProductosCocina().size()
-                        || dto.getCombos().size() != pedido.getCombosPedido().size();
+                        || dto.getProductosCocina().size() != pedido.getProductosCocina().size();
         boolean cambioDomicilio = cambioDomicilio(pedido, dto);
         if (cambioTipo || cambioLineas || cambioDomicilio) {
             throw new BusinessException(

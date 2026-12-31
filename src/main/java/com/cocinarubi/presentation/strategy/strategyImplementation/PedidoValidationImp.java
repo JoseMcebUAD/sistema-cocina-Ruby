@@ -8,13 +8,11 @@ import com.cocinarubi.dao.BasicoRepository;
 import com.cocinarubi.dao.ComidaRepository;
 import com.cocinarubi.dao.ComplementoRepository;
 import com.cocinarubi.dao.DesayunoRepository;
-import com.cocinarubi.dao.ComboRepository;
 import com.cocinarubi.dao.OfertaRepository;
 import com.cocinarubi.dao.ProductoCocinaRepository;
 import com.cocinarubi.dao.RegistroClienteRepository;
 import com.cocinarubi.dao.RutaRepository;
 import com.cocinarubi.domain.entity.Basico;
-import com.cocinarubi.domain.entity.Combo;
 import com.cocinarubi.domain.entity.Comida;
 import com.cocinarubi.domain.entity.Complemento;
 import com.cocinarubi.domain.entity.Desayuno;
@@ -24,7 +22,6 @@ import com.cocinarubi.domain.entity.Ruta;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.exception.ErrorCode;
 import com.cocinarubi.presentation.dto.request.BasicoPedidoDTO;
-import com.cocinarubi.presentation.dto.request.ComboPedidoDTO;
 import com.cocinarubi.presentation.dto.request.ComidaPedidoDTO;
 import com.cocinarubi.presentation.dto.request.ComplementoPedidoDTO;
 import com.cocinarubi.presentation.dto.request.DesayunoPedidoDTO;
@@ -52,7 +49,7 @@ import java.util.concurrent.Executors;
  *
  * <p>Contratos validados:
  * <ul>
- *   <li><b>RF-025</b> – el pedido debe contener al menos una línea de producto.</li>
+ *   <li><b>RF-025</b> – el pedido debe contener al menos una línea de producto o una oferta.</li>
  *   <li>Coherencia entre {@code pedidoCreadoDesde}, {@code tipoPedido} y los campos de entrega:
  *       COCINA+DOMICILIO exige {@code idRegistroCliente}; COCINA+PICK_UP/MOSTRADOR exige {@code nombreCliente};
  *       WEB+DOMICILIO exige el objeto {@code domicilio}.</li>
@@ -73,7 +70,6 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
     private final ComplementoRepository complementoRepository;
     private final RutaRepository rutaRepository;
     private final RegistroClienteRepository registroClienteRepository;
-    private final ComboRepository comboRepository;
     private final OfertaRepository ofertaRepository;
 
     // Virtual threads (Java 21): un hilo virtual por tarea, sin pool fijo — ideal para I/O bloqueante.
@@ -90,7 +86,6 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
                                ComplementoRepository complementoRepository,
                                RutaRepository rutaRepository,
                                RegistroClienteRepository registroClienteRepository,
-                               ComboRepository comboRepository,
                                OfertaRepository ofertaRepository) {
         this.comidaRepository = comidaRepository;
         this.desayunoRepository = desayunoRepository;
@@ -99,7 +94,6 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
         this.complementoRepository = complementoRepository;
         this.rutaRepository = rutaRepository;
         this.registroClienteRepository = registroClienteRepository;
-        this.comboRepository = comboRepository;
         this.ofertaRepository = ofertaRepository;
     }
 
@@ -112,7 +106,6 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
                 CompletableFuture.runAsync(() -> validarLineasDesayuno(dto),          EXECUTOR_VALIDACION),
                 CompletableFuture.runAsync(() -> validarLineasBasico(dto),            EXECUTOR_VALIDACION),
                 CompletableFuture.runAsync(() -> validarLineasProductoCocina(dto),    EXECUTOR_VALIDACION),
-                CompletableFuture.runAsync(() -> validarCombosDisponibles(dto),       EXECUTOR_VALIDACION),
                 CompletableFuture.runAsync(() -> validarDomicilioWeb(dto),            EXECUTOR_VALIDACION),
                 CompletableFuture.runAsync(() -> validarRutaDomicilioCocina(dto),     EXECUTOR_VALIDACION),
                 CompletableFuture.runAsync(() -> validarRegistroCliente(dto),         EXECUTOR_VALIDACION),
@@ -135,16 +128,16 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
         }
     }
 
-    /** RF-025: el pedido debe tener al menos una línea de algún tipo. */
+    /** RF-025: el pedido debe tener al menos una línea de algún tipo. Una oferta también cuenta como línea válida. */
     private void validarAlMenosUnProducto(PedidoRequestDTO dto) {
         boolean tieneProductos = !dto.getComidas().isEmpty()
                 || !dto.getDesayunos().isEmpty()
                 || !dto.getBasicos().isEmpty()
                 || !dto.getProductosCocina().isEmpty()
-                || !dto.getCombos().isEmpty();
+                || !dto.getOfertas().isEmpty();
         if (!tieneProductos) {
             throw new BusinessException(
-                    "El pedido debe incluir al menos un producto",
+                    "El pedido debe incluir al menos un producto u oferta",
                     HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
         }
     }
@@ -343,20 +336,6 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
         }
     }
 
-    private void validarCombosDisponibles(PedidoRequestDTO dto) {
-        for (ComboPedidoDTO linea : dto.getCombos()) {
-            Combo combo = comboRepository.findById(linea.getIdCombo())
-                    .orElseThrow(() -> new BusinessException(
-                            "El combo " + linea.getIdCombo() + " no existe",
-                            HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION));
-            if (combo.getEstatus() != Estatus.DISPONIBLE) {
-                throw new BusinessException(
-                        "El combo " + combo.getDescripcion() + " no está disponible",
-                        HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
-            }
-        }
-    }
-
     /**
      * Verifica que el pago del cliente no supere el precio final de la orden
      * (suma de líneas de comida + complementos, desayunos, básicos, productos de cocina
@@ -364,6 +343,10 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
      */
     private void validarPagoClienteNoExcedaTotal(PedidoRequestDTO dto) {
         if (dto.getPagoClientePrincipal() == null) return;
+        // Canal WEB: los precios se resuelven desde el catálogo después de esta validación;
+        // el DTO llega sin precioUnitario en las líneas, así que calcularPrecioFinalOrden
+        // devolvería 0 y rechazaría cualquier pagoClientePrincipal > 0.
+        if (PedidoCreadoDesde.WEB.equals(dto.getPedidoCreadoDesde())) return;
 
         BigDecimal precioFinalOrden = calcularPrecioFinalOrden(dto);
 
@@ -443,13 +426,6 @@ public class PedidoValidationImp implements ValidationStrategy<PedidoRequestDTO>
             if (linea.getPrecioUnitario() == null || linea.getPrecioUnitario().compareTo(BigDecimal.ZERO) <= 0) {
                 throw new BusinessException(
                         "El precio unitario de cada producto de cocina es requerido para pedidos COCINA",
-                        HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
-            }
-        }
-        for (ComboPedidoDTO linea : dto.getCombos()) {
-            if (linea.getPrecioUnitario() == null || linea.getPrecioUnitario().compareTo(BigDecimal.ZERO) <= 0) {
-                throw new BusinessException(
-                        "El precio unitario de cada combo es requerido para pedidos COCINA",
                         HttpStatus.BAD_REQUEST, ErrorCode.VALIDACION);
             }
         }

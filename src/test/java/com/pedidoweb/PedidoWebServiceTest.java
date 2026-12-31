@@ -17,11 +17,12 @@ import com.cocinarubi.domain.mapper.OfertaMapper;
 import com.cocinarubi.domain.mapper.PedidoMapper;
 import com.cocinarubi.domain.service.AltaDemandaService;
 import com.cocinarubi.domain.service.CatalogoPedidoService;
-import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
+import com.cocinarubi.domain.service.PedidoSuscripcionService;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.domain.service.web.PedidoWebService;
+import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.exception.ErrorCode;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
@@ -53,8 +54,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -75,12 +80,12 @@ public class PedidoWebServiceTest {
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private TarifaEspecialRepository tarifaEspecialRepository;
     @Mock private PedidoOfertaService pedidoOferta;
+    @Mock private PedidoSuscripcionService pedidoSuscripcion;
     @Mock private ClienteRepository clienteRepository;
     @Mock private HorarioAtencionRepository horarioRepo;
     @Mock private RutaService rutaService;
     @Mock private HttpServletRequest httpRequest;
     @Mock private CodigoClienteRepository codigoClienteRepository;
-    @Mock private ComboService comboService;
     @Mock private OfertaMapper ofertaMapper;
     @Mock private MercadoPagoTransaccionRepository transaccionRepository;
     @Mock private MercadoPagoService mercadoPagoService;
@@ -100,11 +105,11 @@ public class PedidoWebServiceTest {
     @BeforeEach
     void setUp() {
         // OfertaMapper se inyecta al PedidoMapper (dependencia indirecta), no al service directamente.
-        PedidoMapper pedidoMapper = spy(new PedidoMapper(comboService, clienteRepository, ofertaMapper, transaccionRepository));
+        PedidoMapper pedidoMapper = spy(new PedidoMapper(clienteRepository, ofertaMapper, transaccionRepository));
         pedidoWebService = new PedidoWebService(
                 pedidoRepository, pedidoValidation, pedidoConfirmation, pedidoMapper,
                 catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta,
-                clienteRepository, horarioRepo, rutaService, httpRequest, codigoClienteRepository,
+                pedidoSuscripcion, clienteRepository, horarioRepo, rutaService, httpRequest, codigoClienteRepository,
                 mercadoPagoService, altaDemandaService);
 
         // Autenticación WEB: el filtro ya dejó el Cliente en el request attribute
@@ -115,6 +120,13 @@ public class PedidoWebServiceTest {
                 .build();
         lenient().when(httpRequest.getAttribute(ClienteSessionFilter.CLIENTE_ATTR))
                 .thenReturn(clienteAutenticado);
+
+        // Sin suscripción es el escenario por defecto de esta clase. Hay que stubear
+        // sumarCobertura aunque devuelva cero: el total del pedido se calcula con un
+        // subtract sobre su resultado y un mock sin stub devolvería null.
+        lenient().when(pedidoSuscripcion.detectar(any())).thenReturn(List.of());
+        lenient().when(pedidoSuscripcion.detectar(any(), anyInt())).thenReturn(List.of());
+        lenient().when(pedidoSuscripcion.sumarCobertura(any())).thenReturn(BigDecimal.ZERO);
     }
 
     private PedidoRequestDTO crearDtoWebPickUp(MetodoPago principal, MetodoPago secundario) {
@@ -502,5 +514,346 @@ public class PedidoWebServiceTest {
                 () -> pedidoWebService.update(ID_PEDIDO, dto));
         assertTrue(ex.getMessage().contains(MSG_HORARIO_NO_HAY_SERVICIO),
                 "EFECTIVO pagado no activa el guard HU34; mensaje real: " + ex.getMessage());
+    }
+
+    // ── HU37 — confirmarACocina: auto-impresión para EFECTIVO y MERCADO_PAGO ──
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con pedido MERCADO_PAGO emite PedidoAutoImpresionJefaEvent")
+    public void confirmarACocina_pedidoMercadoPago_emiteAutoImpresion_HU37() {
+        Pedido pedidoMP = Pedido.builder()
+                .idPedido(300)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .pagado(true)
+                .build();
+
+        pedidoWebService.confirmarACocina(List.of(pedidoMP));
+
+        verify(eventPublisher).publishEvent(argThat(
+                e -> e instanceof PedidoAutoImpresionJefaEvent
+                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == 300));
+    }
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con pedido EFECTIVO sigue emitiendo (sin regresión)")
+    public void confirmarACocina_pedidoEfectivo_emiteAutoImpresion_sinRegresion() {
+        Pedido pedidoEfectivo = Pedido.builder()
+                .idPedido(301)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .pagado(true)
+                .build();
+
+        pedidoWebService.confirmarACocina(List.of(pedidoEfectivo));
+
+        verify(eventPublisher).publishEvent(argThat(
+                e -> e instanceof PedidoAutoImpresionJefaEvent
+                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == 301));
+    }
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con pedido TRANSFERENCIA NO emite auto-impresión")
+    public void confirmarACocina_pedidoTransferencia_noEmiteAutoImpresion() {
+        Pedido pedidoTransferencia = Pedido.builder()
+                .idPedido(302)
+                .metodoPagoPrincipal(MetodoPago.TRANSFERENCIA)
+                .pagado(false)
+                .build();
+
+        pedidoWebService.confirmarACocina(List.of(pedidoTransferencia));
+
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+    }
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con lote [MP, EFECTIVO, TRANSFERENCIA] emite exactamente 2 eventos de auto-impresión")
+    public void confirmarACocina_loteMixto_emiteSoloMPyEfectivo() {
+        Pedido pedidoMP = Pedido.builder().idPedido(303)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO).pagado(true).build();
+        Pedido pedidoEfectivo = Pedido.builder().idPedido(304)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO).pagado(true).build();
+        Pedido pedidoTransferencia = Pedido.builder().idPedido(305)
+                .metodoPagoPrincipal(MetodoPago.TRANSFERENCIA).pagado(false).build();
+
+        pedidoWebService.confirmarACocina(List.of(pedidoMP, pedidoEfectivo, pedidoTransferencia));
+
+        verify(eventPublisher).publishEvent(argThat(
+                e -> e instanceof PedidoAutoImpresionJefaEvent
+                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == 303));
+        verify(eventPublisher).publishEvent(argThat(
+                e -> e instanceof PedidoAutoImpresionJefaEvent
+                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == 304));
+        // exactamente 2 — TRANSFERENCIA (305) no cuenta
+        verify(eventPublisher, times(2)).publishEvent(
+                argThat(e -> e instanceof PedidoAutoImpresionJefaEvent));
+    }
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con metodoPago null no emite PedidoAutoImpresionJefaEvent")
+    public void confirmarACocina_pedidoConMetodoPagoNull_noEmiteEvento() {
+        Pedido pedidoNullPago = Pedido.builder().idPedido(306).build();
+
+        pedidoWebService.confirmarACocina(List.of(pedidoNullPago));
+
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+    }
+
+    @Test
+    @DisplayName("HU37 - confirmarACocina con lista vacía no invoca saveAll ni publica eventos")
+    public void confirmarACocina_listaVacia_noInteractuaConRepo() {
+        pedidoWebService.confirmarACocina(List.of());
+
+        verify(pedidoRepository, never()).saveAll(any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    // ── V78 — snapshot de nombreCliente en Pedido (regresión del bug de sobrescritura) ──
+
+    /**
+     * Prepara los stubs mínimos para que {@link PedidoWebService#save(PedidoRequestDTO)}
+     * complete el flujo sin tocar DB real. Sirve a los tests que ejercitan la
+     * persistencia del snapshot de nombre.
+     */
+    private void stubFlujoSaveFeliz() {
+        lenient().when(altaDemandaService.getEstado()).thenReturn(false);
+        HorarioAtencion horarioAbierto = HorarioAtencion.builder()
+                .atendiendo(true)
+                .horaInicioAtencionComidas(LocalTime.of(0, 0))
+                .horaCierreAtencionComidas(LocalTime.of(23, 59))
+                .build();
+        lenient().when(horarioRepo.findByTipoHorarioAndDiaSemana(any(TipoHorario.class), anyString()))
+                .thenReturn(Optional.of(horarioAbierto));
+        lenient().when(catalogoPedido.calcularTotal(any())).thenReturn(BigDecimal.TEN);
+        lenient().when(pedidoOferta.detectar(any(), any())).thenReturn(List.of());
+        lenient().when(pedidoOferta.sumarAhorros(any())).thenReturn(BigDecimal.ZERO);
+        lenient().when(tarifaEspecialRepository.findByIsActiveTrue()).thenReturn(List.of());
+        // saveAndFlush simula la asignación de ID que en producción hace
+        // GenerationType.IDENTITY: sin un id no-null, el mapper falla al desreferenciar
+        // getIdPedido() aguas abajo (p. ej. al construir el PedidoResponseDTO).
+        lenient().when(pedidoRepository.saveAndFlush(any(Pedido.class)))
+                .thenAnswer(inv -> {
+                    Pedido p = inv.getArgument(0);
+                    if (p.getIdPedido() == null) {
+                        p.setIdPedido(ID_PEDIDO);
+                    }
+                    return p;
+                });
+        lenient().when(pedidoOferta.guardar(any(), any()))
+                .thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(transaccionRepository
+                        .findTopByTipoEntidadAndEntidadIdOrderByFechaRegistroDesc(any(), any()))
+                .thenReturn(Optional.empty());
+    }
+
+    @Test
+    @DisplayName("save - dos pedidos EFECTIVO + PICK_UP del mismo uuid con nombres distintos conservan cada uno su snapshot")
+    public void save_dosPedidosMismoUuidConNombresDistintos_cadaUnoConservaSuNombre() {
+        // Regresión del bug previo a V78: sincronizarNombreCliente escribía el nombre
+        // del último pedido en `cliente.nombre`, y como el mapper leía ese campo como
+        // fallback, el pedido anterior repintaba el nombre nuevo al mapearlo. Con el
+        // snapshot en `pedido.nombre_cliente`, cada pedido queda con su propio nombre.
+        stubFlujoSaveFeliz();
+
+        // Primer pedido: "Ana"
+        PedidoRequestDTO dtoAna = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
+        dtoAna.setNombreCliente("Ana");
+        PedidoResponseDTO respuestaAna = pedidoWebService.save(dtoAna);
+
+        // Segundo pedido del MISMO uuid, nombre distinto: "Pedro"
+        PedidoRequestDTO dtoPedro = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
+        dtoPedro.setNombreCliente("Pedro");
+        PedidoResponseDTO respuestaPedro = pedidoWebService.save(dtoPedro);
+
+        // Cada respuesta refleja su propio nombre
+        assertEquals("Ana", respuestaAna.getNombreCliente(),
+                "El primer pedido debe mapearse con 'Ana'");
+        assertEquals("Pedro", respuestaPedro.getNombreCliente(),
+                "El segundo pedido debe mapearse con 'Pedro'");
+
+        // Las entidades persistidas también conservan cada una su snapshot, no el del último
+        org.mockito.ArgumentCaptor<Pedido> captor = org.mockito.ArgumentCaptor.forClass(Pedido.class);
+        verify(pedidoRepository, times(2)).saveAndFlush(captor.capture());
+        List<Pedido> persistidos = captor.getAllValues();
+        assertEquals("Ana", persistidos.get(0).getNombreCliente(),
+                "El pedido de Ana debe haberse persistido con nombre_cliente='Ana'");
+        assertEquals("Pedro", persistidos.get(1).getNombreCliente(),
+                "El pedido de Pedro debe haberse persistido con nombre_cliente='Pedro'");
+        // Mismo uuid en ambos: la relación con Cliente no cambia, solo el snapshot inmutable del pedido
+        assertEquals(UUID_CLIENTE, persistidos.get(0).getUuidCliente());
+        assertEquals(UUID_CLIENTE, persistidos.get(1).getUuidCliente());
+
+        // Guard explícito contra la reintroducción del bug: PedidoWebService ya no
+        // busca el Cliente por uuid para mutarle el nombre. (verificarTokenWeb usa
+        // findBySessionTokenHash, no findByUuidCliente.)
+        verify(clienteRepository, never()).findByUuidCliente(anyString());
+    }
+
+    @Test
+    @DisplayName("update - DTO con nombreCliente=null preserva el snapshot persistido (no sobrescribe con null)")
+    public void update_dtoConNombreNull_preservaSnapshotPersistido() {
+        // Regresión: si el frontend omite `nombreCliente` en el PUT (por ejemplo al
+        // editar solo el comentario durante la ventana de 3 min), el snapshot NO debe
+        // quedar nulo. Antes de este guard, el service seteaba null y el mapper caía
+        // al fallback de Cliente.nombre, reintroduciendo el bug que V78 vino a cerrar.
+        stubFlujoSaveFeliz();
+        Pedido persistido = Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente(UUID_CLIENTE)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .tipoPedido(TipoPedido.PICK_UP)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .nombreCliente("Ana")
+                .confirmadoCocinaEn(null)
+                .build();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(persistido));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
+        dto.setNombreCliente(null);
+
+        pedidoWebService.update(ID_PEDIDO, dto);
+
+        assertEquals("Ana", persistido.getNombreCliente(),
+                "Un PUT sin nombre no debe borrar el snapshot original");
+    }
+
+    @Test
+    @DisplayName("update - DTO con nombreCliente='   ' (blank) preserva el snapshot persistido")
+    public void update_dtoConNombreBlank_preservaSnapshotPersistido() {
+        // Mismo guard aplicado al caso "" o "  ": un string en blanco no es un nombre válido
+        // y no debería reemplazar un nombre real. El helper normalizarNombreCliente colapsa
+        // blank a null, y el update entonces preserva el persistido.
+        stubFlujoSaveFeliz();
+        Pedido persistido = Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente(UUID_CLIENTE)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .tipoPedido(TipoPedido.PICK_UP)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .nombreCliente("Ana")
+                .confirmadoCocinaEn(null)
+                .build();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(persistido));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
+        dto.setNombreCliente("   ");
+
+        pedidoWebService.update(ID_PEDIDO, dto);
+
+        assertEquals("Ana", persistido.getNombreCliente(),
+                "Un nombre con solo espacios no debe reemplazar el snapshot original");
+    }
+
+    @Test
+    @DisplayName("update - DTO con nombre real sobrescribe el snapshot (trim + colapso de blanco)")
+    public void update_dtoConNombreReal_sobrescribeSnapshotYTrim() {
+        // Cliente edita legítimamente su nombre durante la ventana. Se persiste con trim.
+        stubFlujoSaveFeliz();
+        Pedido persistido = Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente(UUID_CLIENTE)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .tipoPedido(TipoPedido.PICK_UP)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .nombreCliente("Ana")
+                .confirmadoCocinaEn(null)
+                .build();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(persistido));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
+        dto.setNombreCliente("  Ana María  ");
+
+        pedidoWebService.update(ID_PEDIDO, dto);
+
+        assertEquals("Ana María", persistido.getNombreCliente(),
+                "El nombre debe actualizarse y persistirse sin espacios circundantes");
+    }
+
+    @Test
+    @DisplayName("HU34 - update MP pagado con short-circuit no altera el snapshot nombreCliente")
+    public void update_mpPagado_shortCircuit_preservaNombreCliente() {
+        // El short-circuit solo persiste comentario. Este test cierra la puerta a que un
+        // refactor futuro agregue accidentalmente `persistido.setNombreCliente(dto.getNombreCliente())`
+        // dentro del bloque de short-circuit, perdiendo el snapshot de un pedido ya pagado.
+        Pedido persistido = Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente(UUID_CLIENTE)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .metodoPagoSecundario(null)
+                .tipoPedido(TipoPedido.PICK_UP)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .pagado(true)
+                .confirmadoCocinaEn(null)
+                .nombreCliente("Ana")
+                .precioFinalOrden(new BigDecimal("150.00"))
+                .build();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(persistido));
+        when(pedidoRepository.save(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PedidoRequestDTO dto = crearDtoWebPickUp(MetodoPago.MERCADO_PAGO, null);
+        // DTO manda otro nombre, pero el short-circuit no debería tocarlo
+        dto.setNombreCliente("Pedro");
+        dto.setComentario("Extra salsa");
+
+        pedidoWebService.update(ID_PEDIDO, dto);
+
+        assertEquals("Ana", persistido.getNombreCliente(),
+                "El snapshot debe permanecer intacto en el short-circuit HU34");
+        assertEquals("Extra salsa", persistido.getComentario(),
+                "El comentario sí debe actualizarse (único cambio permitido en MP pagado)");
+    }
+
+    @Test
+    @DisplayName("mapper - pedido sin snapshot propio y uuidCliente null devuelve null (Cliente borrado)")
+    public void mapper_pedidoHuerfanoSinSnapshot_devuelveNullSinConsultarCliente() {
+        // Pedido web pre-V78 cuyo Cliente fue borrado (uuidCliente=NULL por ON DELETE SET NULL)
+        // y que el backfill no pudo alcanzar: no hay fuente de nombre. El mapper debe devolver
+        // null de forma determinística — el frontend (mobile y templates ESC/POS) tienen sus
+        // propios fallbacks ("Sin nombre", etc.) y no deben recibir el nombre de otro pedido.
+        Pedido huerfano = Pedido.builder()
+                .idPedido(999)
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .tipoPedido(TipoPedido.PICK_UP)
+                .pedidoCreadoDesde(PedidoCreadoDesde.WEB)
+                .uuidCliente(null)
+                .nombreCliente(null)
+                .build();
+
+        PedidoMapper mapper = new PedidoMapper(clienteRepository, ofertaMapper, transaccionRepository);
+        PedidoResponseDTO dto = mapper.toResponseDTO(huerfano);
+
+        org.junit.jupiter.api.Assertions.assertNull(dto.getNombreCliente(),
+                "Sin snapshot, sin uuid y sin sub-entidades de cocina, el nombre debe ser null");
+        verify(clienteRepository, never()).findByUuidCliente(anyString());
+    }
+
+    @Test
+    @DisplayName("save - al re-mapear el primer pedido tras persistir el segundo, sigue apareciendo su nombre original")
+    public void save_remapearPedidoAnterior_conservaNombreOriginal() {
+        // Modela lo que ve el dashboard mobile cuando abre pedidos-en-vivo DESPUÉS
+        // del segundo pedido: lee la entidad persistida y la pasa por el mapper.
+        // El pedido viejo tiene su propio nombre_cliente y el mapper lo prefiere
+        // antes de caer a cliente.nombre (que en el bug original había sido pisado).
+        stubFlujoSaveFeliz();
+
+        PedidoRequestDTO dtoAna = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
+        dtoAna.setNombreCliente("Ana");
+        pedidoWebService.save(dtoAna);
+
+        PedidoRequestDTO dtoPedro = crearDtoWebPickUp(MetodoPago.EFECTIVO, null);
+        dtoPedro.setNombreCliente("Pedro");
+        pedidoWebService.save(dtoPedro);
+
+        org.mockito.ArgumentCaptor<Pedido> captor = org.mockito.ArgumentCaptor.forClass(Pedido.class);
+        verify(pedidoRepository, times(2)).saveAndFlush(captor.capture());
+        Pedido pedidoAnaPersistido = captor.getAllValues().get(0);
+
+        // Re-mapeo del pedido de Ana usando el mismo mapper que consume el controller.
+        PedidoMapper mapper = new PedidoMapper(clienteRepository, ofertaMapper, transaccionRepository);
+        PedidoResponseDTO remapeado = mapper.toResponseDTO(pedidoAnaPersistido);
+
+        assertEquals("Ana", remapeado.getNombreCliente(),
+                "El pedido de Ana debe seguir mapeándose como 'Ana' aunque luego se haya guardado otro con 'Pedro'");
+        // El mapper no necesitó caer al fallback de Cliente.nombre: el snapshot
+        // propio del pedido es la primera rama del COALESCE.
+        verify(clienteRepository, never()).findByUuidCliente(anyString());
     }
 }

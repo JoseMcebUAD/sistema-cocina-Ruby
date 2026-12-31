@@ -6,10 +6,6 @@ import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
 import com.cocinarubi.domain.entity.Basico;
 import com.cocinarubi.domain.entity.BasicoPedido;
-import com.cocinarubi.DBConstants.TipoLineaCombo;
-import com.cocinarubi.domain.entity.Combo;
-import com.cocinarubi.domain.entity.ComboPedido;
-import com.cocinarubi.domain.entity.ComboProducto;
 import com.cocinarubi.domain.entity.Cliente;
 import com.cocinarubi.domain.entity.ComidaPedido;
 import com.cocinarubi.domain.entity.DesayunoPedido;
@@ -19,12 +15,10 @@ import com.cocinarubi.domain.entity.PedidoDomicilio;
 import com.cocinarubi.domain.entity.PedidoDomicilioCocina;
 import com.cocinarubi.domain.entity.RegistroCliente;
 import com.cocinarubi.domain.entity.ProductoCocinaPedido;
-import com.cocinarubi.domain.service.ComboService;
 import com.cocinarubi.presentation.dto.response.BasicoPedidoExtraResponseDTO;
 import com.cocinarubi.presentation.dto.response.OfertaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.BasicoPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.BasicoResponseDTO;
-import com.cocinarubi.presentation.dto.response.ComboPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComidaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComplementoPredeterminadoComidaResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComplementoResponseDTO;
@@ -61,15 +55,13 @@ import java.util.stream.Collectors;
 @Component
 public class PedidoMapper {
 
-    private final ComboService comboService;
     private final ClienteRepository clienteRepository;
     private final OfertaMapper ofertaMapper;
     private final MercadoPagoTransaccionRepository transaccionRepository;
 
-    public PedidoMapper(ComboService comboService, ClienteRepository clienteRepository,
+    public PedidoMapper(ClienteRepository clienteRepository,
                         OfertaMapper ofertaMapper,
                         MercadoPagoTransaccionRepository transaccionRepository) {
-        this.comboService = comboService;
         this.clienteRepository = clienteRepository;
         this.ofertaMapper = ofertaMapper;
         this.transaccionRepository = transaccionRepository;
@@ -77,14 +69,23 @@ public class PedidoMapper {
 
     /**
      * Resuelve el nombre del cliente con la misma precedencia que la vista {@code vista_resumen_pedido}:
-     * {@code COALESCE(pedido_cocina.nombre_cliente, registro_cliente.nombre, cliente.nombre)}.
+     * {@code COALESCE(pedido.nombre_cliente, pedido_cocina.nombre_cliente, registro_cliente.nombre, cliente.nombre)}.
      *
-     * <p>Los dos primeros ya viven en las entidades del pedido; el tercero (cliente WEB) solo se
-     * alcanza por {@code uuidCliente}, porque {@link PedidoDomicilio} no modela una relación con
-     * {@code Cliente}. {@code nombresPorUuid} permite pasar esos nombres precargados en lote al
-     * mapear una página; si llega vacío se consulta el uuid suelto, que es el caso de un pedido solo.
+     * <p>El primer término es el snapshot inmutable que se guarda en el propio pedido (V78): lo tienen los
+     * pedidos WEB desde que se eliminó la escritura a {@code cliente.nombre}, y en adelante también los
+     * COCINA. Los dos siguientes son los snapshots que ya existían para los pedidos COCINA; el último
+     * es un fallback para filas sin backfill (p. ej. pedidos web previos a V78 si el backfill no llegó).
+     *
+     * <p>{@code nombresPorUuid} permite pasar los nombres de {@code cliente} precargados en lote al mapear
+     * una página; si llega vacío se consulta el uuid suelto, que es el caso de un pedido solo.
      */
     private String resolverNombreCliente(Pedido pedido, Map<String, String> nombresPorUuid) {
+        // V78: snapshot inmutable; defensa en profundidad — isBlank evita devolver
+        // strings vacíos si algún registro histórico quedó con "" tras un backfill
+        // o un trim no normalizado en entradas anteriores a `normalizarNombreCliente`.
+        if (pedido.getNombreCliente() != null && !pedido.getNombreCliente().isBlank()) {
+            return pedido.getNombreCliente();
+        }
         if (pedido.getPedidoCocina() != null && pedido.getPedidoCocina().getNombreCliente() != null) {
             return pedido.getPedidoCocina().getNombreCliente();
         }
@@ -104,10 +105,12 @@ public class PedidoMapper {
      * Nombres de cliente de varios pedidos en una sola consulta, para mapear una página sin N+1.
      *
      * <p>Solo pide los uuid que van a necesitar la tabla {@code cliente}: los pedidos que ya traen
-     * el nombre en sus propias entidades (los de cocina) no tocan la consulta.
+     * el nombre en su propio snapshot (p.nombre_cliente o pedido_cocina.nombre_cliente) no tocan
+     * la consulta.
      */
     public Map<String, String> precargarNombresCliente(List<Pedido> pedidos) {
         Set<String> uuids = pedidos.stream()
+                .filter(p -> p.getNombreCliente() == null || p.getNombreCliente().isBlank())
                 .filter(p -> p.getPedidoCocina() == null || p.getPedidoCocina().getNombreCliente() == null)
                 .map(Pedido::getUuidCliente)
                 .filter(Objects::nonNull)
@@ -138,18 +141,6 @@ public class PedidoMapper {
                 .map(this::toBasicoPedidoDTO).collect(Collectors.toList());
         List<ProductoCocinaPedidoResponseDTO> productos = pedido.getProductosCocina().stream()
                 .map(this::toProductoCocinaPedidoDTO).collect(Collectors.toList());
-        // Pre-computa nombres de productos de todos los combos en batch para evitar N+1 al mapear;
-        // filtra nulls porque id_combo puede ser NULL (SET NULL) si el combo fue eliminado.
-        List<Combo> combosEntidades = pedido.getCombosPedido().stream()
-                .map(ComboPedido::getCombo)
-                .filter(c -> c != null)
-                .collect(Collectors.toList());
-        Map<TipoLineaCombo, Map<Integer, String>> nombresCombo = combosEntidades.isEmpty()
-                ? Map.of()
-                : comboService.resolverNombresPara(combosEntidades);
-        List<ComboPedidoResponseDTO> combos = pedido.getCombosPedido().stream()
-                .map(cp -> toComboPedidoDTO(cp, nombresCombo))
-                .collect(Collectors.toList());
         PedidoDomicilioResponseDTO domicilio = pedido.getPedidoDomicilio() != null
                 ? toDomicilioDTO(pedido.getPedidoDomicilio())
                 : null;
@@ -188,7 +179,7 @@ public class PedidoMapper {
                 pedido.isPagado(),
                 pedido.isImpreso(),
                 pedido.getComentario(),
-                comidas, desayunos, basicos, productos, combos, domicilio, domicilioCocina, pedidoCocina
+                comidas, desayunos, basicos, productos, domicilio, domicilioCocina, pedidoCocina
         );
         // Por setter y no por constructor: sumarle un parámetro obligaría a tocar todos los
         // llamadores y los tests, igual que ocurre con tarifasAplicadas.
@@ -221,30 +212,6 @@ public class PedidoMapper {
                     .collect(Collectors.toList());
             dto.setOfertasAplicadas(ofertasAplicadas);
         }
-        return dto;
-    }
-
-    public ComboPedidoResponseDTO toComboPedidoDTO(ComboPedido cp,
-                                                    Map<TipoLineaCombo, Map<Integer, String>> nombres) {
-        Combo combo = cp.getCombo();
-        // id_combo puede ser NULL si el combo fue eliminado (SET NULL migration V28)
-        List<String> nombresProductos = new ArrayList<>(combo.getProductos().size());
-        for (ComboProducto linea : combo.getProductos()) {
-            String nombre = nombres.getOrDefault(linea.getTipoProducto(), Map.of())
-                    .getOrDefault(linea.getIdProducto(), "(eliminado)");
-            nombresProductos.add(nombre);
-        }
-        ComboPedidoResponseDTO dto = new ComboPedidoResponseDTO(
-                cp.getIdComboPedido(),
-                combo.getIdCombo(),
-                combo.getDescripcion(),
-                cp.getPrecioUnitario(),
-                cp.getCantidad(),
-                nombresProductos
-        );
-        dto.setDescuento(cp.isDescuento());
-        dto.setPrecioDescuento(cp.getPrecioDescuento());
-        dto.setNota(cp.getNota());
         return dto;
     }
 
@@ -376,6 +343,14 @@ public class PedidoMapper {
                 pd.getCodigo()
         );
         dto.setTarifa(pd.getTarifa());
+        // El tiempo vive un nivel mas abajo, en el grupo de reparto de la ruta. Los dos null-check
+        // son distintos: la ruta puede haberse borrado del catalogo, y una ruta viva puede no tener
+        // grupo asignado todavia. Encadenarlo cuesta una consulta mas por ruta distinta, no por
+        // pedido: OrdenRuta son pocas filas y la sesion las reusa dentro de la misma transaccion.
+        dto.setTiempoEstimadoMin(
+                pd.getRuta() != null && pd.getRuta().getOrdenRuta() != null
+                        ? pd.getRuta().getOrdenRuta().getTiempoEstimadoMin()
+                        : null);
         return dto;
     }
 

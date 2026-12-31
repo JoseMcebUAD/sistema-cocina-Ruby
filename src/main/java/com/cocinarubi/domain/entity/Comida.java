@@ -77,6 +77,10 @@ public class Comida {
     private BigDecimal precioDescuento;
 
 
+    // Permite al cliente intercambiar los complementos predeterminados por otros del mismo grupo
+    @Column(name = "permite_swap_predeterminados")
+    private boolean permiteSwapPredeterminados;
+
     @Builder.Default
     @OneToMany(mappedBy = "comida", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     private List<ComplementoPredeterminadoComida> complementosPredeterminados = new java.util.ArrayList<>();

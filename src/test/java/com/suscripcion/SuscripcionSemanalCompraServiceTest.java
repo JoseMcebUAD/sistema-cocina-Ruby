@@ -1,9 +1,11 @@
 package com.suscripcion;
 
+import com.cocinarubi.Constants;
+import com.cocinarubi.DBConstants.EstadoSuscripcion;
 import com.cocinarubi.DBConstants.Estatus;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.cocinarubi.dao.ClienteCuentaWebRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
 import com.cocinarubi.domain.entity.PaqueteTemplate;
@@ -70,7 +72,7 @@ public class SuscripcionSemanalCompraServiceTest {
                 .comidas(new ArrayList<>())
                 .build();
         template.addComida(PaqueteTemplateComida.builder()
-                .tipoProducto(TipoLineaCombo.COMIDA)
+                .tipoProducto(CategoriaProducto.COMIDA)
                 .idProducto(1)
                 .cantidad(1)
                 .build());
@@ -109,7 +111,7 @@ public class SuscripcionSemanalCompraServiceTest {
     public void comprarPaquete_snapshotCompleto() {
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
-                Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa")));
+                Map.of(CategoriaProducto.COMIDA, Map.of(1, "Milanesa")));
         when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> {
             SuscripcionSemanal s = inv.getArgument(0);
             s.setIdSuscripcionSemanal(42);
@@ -128,7 +130,8 @@ public class SuscripcionSemanalCompraServiceTest {
         assertEquals(1, resp.getComidasPorDia());
         assertEquals(1, resp.getComidas().size());
         assertEquals("Milanesa", resp.getComidas().get(0).getNombreAlMomento());
-        assertTrue(resp.isActivo());
+        // Nace inactiva: la cocina la activa a mano cuando recibe el pago.
+        assertFalse(resp.isActivo());
         assertEquals(OrigenSuscripcion.WEB, resp.getOrigen());
         System.out.println("[OK] snapshot completo persistido para id=" + resp.getIdSuscripcionSemanal());
     }
@@ -188,7 +191,7 @@ public class SuscripcionSemanalCompraServiceTest {
         ArgumentCaptor<SuscripcionSemanal> captor = ArgumentCaptor.forClass(SuscripcionSemanal.class);
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
-                Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa original")));
+                Map.of(CategoriaProducto.COMIDA, Map.of(1, "Milanesa original")));
         stubSaveConId();
 
         suscripcionSemanalService.comprarPaquete(dtoCompra());
@@ -248,7 +251,7 @@ public class SuscripcionSemanalCompraServiceTest {
     public void comprarPaquete_responseExponeSnapshot() {
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
-                Map.of(TipoLineaCombo.COMIDA, Map.of(1, "Milanesa")));
+                Map.of(CategoriaProducto.COMIDA, Map.of(1, "Milanesa")));
         when(suscripcionSemanalRepository.save(any(SuscripcionSemanal.class))).thenAnswer(inv -> {
             SuscripcionSemanal s = inv.getArgument(0);
             s.setIdSuscripcionSemanal(42);
@@ -356,8 +359,8 @@ public class SuscripcionSemanalCompraServiceTest {
                 .build();
         when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
         when(suscripcionSemanalRepository
-                .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
-                        eq(99), any(java.time.LocalDate.class)))
+                .findFirstByIdCuentaClienteWebAndIdPaqueteTemplateAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        eq(99), eq(10), any(java.time.LocalDate.class)))
                 .thenReturn(java.util.Optional.of(activa));
 
         BusinessException ex = assertThrows(BusinessException.class,
@@ -402,8 +405,192 @@ public class SuscripcionSemanalCompraServiceTest {
 
         // El query de HU03 NO se invoca cuando no hay cuenta.
         verify(suscripcionSemanalRepository, never())
-                .findFirstByIdCuentaClienteWebAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
-                        any(), any());
+                .findFirstByIdCuentaClienteWebAndIdPaqueteTemplateAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        any(), any(), any());
         System.out.println("[OK] HU03 no se ejecuta sin idCuentaClienteWeb");
+    }
+
+    // ── Activación manual (CARD-146) ─────────────────────────────────────────
+
+    @Test
+    @DisplayName("comprarPaquete - la subscripción nace INACTIVA: la activa la cocina a mano")
+    public void comprarPaquete_naceInactiva() {
+        // Regresion: comprarPaquete ponia .activo(true) sin mirar el metodo de pago,
+        // asi que cualquiera quedaba con una suscripcion utilizable sin haber pagado.
+        // El cobro se acuerda por WhatsApp y la cocina la enciende desde el panel.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(
+                Map.of(CategoriaProducto.COMIDA, Map.of(1, "Milanesa")));
+        stubSaveConId();
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertFalse(resp.isActivo(), "no debe activarse sola al comprar");
+
+        // Se comprueba sobre la entidad guardada y no solo sobre el DTO: lo que
+        // importa es lo que queda en la base, que es contra lo que consultan
+        // /mi-activa y la validacion de no acumulable.
+        ArgumentCaptor<SuscripcionSemanal> captor = ArgumentCaptor.forClass(SuscripcionSemanal.class);
+        verify(suscripcionSemanalRepository).save(captor.capture());
+        assertFalse(captor.getValue().isActivo(), "la fila persistida debe nacer inactiva");
+
+        System.out.println("[OK] la compra deja la suscripcion inactiva, pendiente de la cocina");
+    }
+
+    // ── HU03 por paquete y ventana de renovacion (CARD-147) ──────────────────
+
+    /** Deja al repositorio devolviendo `vigente` para el paquete 10 del cliente 99. */
+    private void stubVigenteDelMismoPaquete(SuscripcionSemanal vigente) {
+        when(suscripcionSemanalRepository
+                .findFirstByIdCuentaClienteWebAndIdPaqueteTemplateAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                        eq(99), eq(10), any(java.time.LocalDate.class)))
+                .thenReturn(java.util.Optional.of(vigente));
+    }
+
+    private SuscripcionSemanal vigente(boolean activo, java.time.LocalDate expiracion) {
+        return SuscripcionSemanal.builder()
+                .idSuscripcionSemanal(77)
+                .idCuentaClienteWeb(99)
+                .idPaqueteTemplate(10)
+                .activo(activo)
+                .fechaExpiracion(expiracion)
+                .build();
+    }
+
+    @Test
+    @DisplayName("HU03: una compra PENDIENTE del mismo paquete bloquea otra igual")
+    public void comprarPaquete_hu03_pendiente_bloquea() {
+        // Desde CARD-146 la compra nace inactiva. Si la regla solo mirara activo=true,
+        // el cliente podria comprar el mismo paquete muchas veces mientras la cocina
+        // todavia no confirmo el pago de la primera.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        stubVigenteDelMismoPaquete(vigente(false, java.time.LocalDate.of(2099, 12, 31)));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> suscripcionSemanalService.comprarPaquete(dtoCompra()));
+
+        assertEquals(ErrorCode.SUBSCRIPCION_YA_ACTIVA, ex.getTipoErrorCode());
+        assertTrue(ex.getMessage().contains("pendiente"),
+                "debe explicar que esta pendiente de la cocina: " + ex.getMessage());
+        verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 bloqueo la compra con una pendiente del mismo paquete");
+    }
+
+    @Test
+    @DisplayName("HU03: tener un paquete no impide comprar OTRO distinto")
+    public void comprarPaquete_hu03_otroPaquete_sePermite() {
+        // La regla es por paquete. El repositorio filtra por template, asi que para
+        // uno distinto no hay vigente y la compra pasa: ese es justamente el caso
+        // que la version anterior bloqueaba de mas, porque consultaba por cliente.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        stubSaveConId();
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertNotNull(resp);
+        verify(suscripcionSemanalRepository).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 permitio comprar un paquete distinto");
+    }
+
+    @Test
+    @DisplayName("HU03: la renovacion se habilita cuando a la activa le queda un dia")
+    public void comprarPaquete_hu03_ventanaRenovacion_permite() {
+        // Vence manana: entra en la ventana, para que el cliente pueda encadenar sin
+        // quedarse un dia sin servicio esperando a que caduque.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        stubVigenteDelMismoPaquete(
+                vigente(true, java.time.LocalDate.now(Constants.ZONA_MERIDA).plusDays(1)));
+        stubSaveConId();
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertNotNull(resp);
+        verify(suscripcionSemanalRepository).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 dejo renovar a un dia del vencimiento");
+    }
+
+    @Test
+    @DisplayName("HU03: vencer hoy tambien habilita la renovacion")
+    public void comprarPaquete_hu03_venceHoy_permite() {
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        stubVigenteDelMismoPaquete(
+                vigente(true, java.time.LocalDate.now(Constants.ZONA_MERIDA)));
+        stubSaveConId();
+
+        assertNotNull(suscripcionSemanalService.comprarPaquete(dtoCompra()));
+        System.out.println("[OK] HU03 dejo renovar el mismo dia del vencimiento");
+    }
+
+    @Test
+    @DisplayName("HU03: a dos dias del vencimiento todavia NO se puede renovar")
+    public void comprarPaquete_hu03_dosDias_bloquea() {
+        // Limite exacto de la ventana: con dos dias por delante sigue bloqueada.
+        // Es el borde que separa este caso del de arriba.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        java.time.LocalDate expira = java.time.LocalDate.now(Constants.ZONA_MERIDA).plusDays(2);
+        stubVigenteDelMismoPaquete(vigente(true, expira));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> suscripcionSemanalService.comprarPaquete(dtoCompra()));
+
+        assertEquals(ErrorCode.SUBSCRIPCION_YA_ACTIVA, ex.getTipoErrorCode());
+        assertTrue(ex.getMessage().contains(expira.toString()),
+                "debe decir hasta cuando vale: " + ex.getMessage());
+        verify(suscripcionSemanalRepository, never()).save(any(SuscripcionSemanal.class));
+        System.out.println("[OK] HU03 bloqueo la renovacion anticipada a dos dias");
+    }
+
+    // ── Estado explicito (CARD-149) ──────────────────────────────────────────
+
+    @Test
+    @DisplayName("comprarPaquete - nace en PENDIENTE_PAGO, no solo con el flag apagado")
+    public void comprarPaquete_naceEnPendienteDePago() {
+        // El flag por si solo no distingue «esperando que la cocina confirme» de
+        // «apagada»: eso es lo que el estado agrega, y lo que el perfil del cliente
+        // necesita para explicar por que todavia no puede usarla.
+        when(paqueteTemplateService.findEntityById(10)).thenReturn(template);
+        when(paqueteTemplateService.resolverNombresPara(anyList())).thenReturn(Map.of());
+        stubSaveConId();
+
+        SuscripcionSemanalResponseDTO resp = suscripcionSemanalService.comprarPaquete(dtoCompra());
+
+        assertEquals(EstadoSuscripcion.PENDIENTE_PAGO, resp.getEstado());
+
+        ArgumentCaptor<SuscripcionSemanal> captor = ArgumentCaptor.forClass(SuscripcionSemanal.class);
+        verify(suscripcionSemanalRepository).save(captor.capture());
+        SuscripcionSemanal guardada = captor.getValue();
+        assertEquals(EstadoSuscripcion.PENDIENTE_PAGO, guardada.getEstado());
+        // Las dos columnas tienen que contar lo mismo.
+        assertFalse(guardada.isActivo(), "el flag debe acompaniar al estado");
+
+        System.out.println("[OK] la compra nace en PENDIENTE_PAGO");
+    }
+
+    @Test
+    @DisplayName("marcarActiva / marcarPendienteDePago dejan flag y estado en sintonia")
+    public void helpersDeEstado_mantienenAmbasColumnas() {
+        // El riesgo real de tener dos columnas que dicen lo mismo es que se separen.
+        // Los helpers existen para que nadie toque una sin la otra.
+        SuscripcionSemanal s = SuscripcionSemanal.builder().build();
+
+        s.marcarActiva();
+        assertEquals(EstadoSuscripcion.ACTIVA, s.getEstado());
+        assertTrue(s.isActivo());
+
+        s.marcarPendienteDePago();
+        assertEquals(EstadoSuscripcion.PENDIENTE_PAGO, s.getEstado());
+        assertFalse(s.isActivo());
+
+        // Apagar una activa la devuelve a pendiente: con dos estados no hay «cancelada».
+        s.sincronizarEstadoDesdeActivo(true);
+        assertEquals(EstadoSuscripcion.ACTIVA, s.getEstado());
+        s.sincronizarEstadoDesdeActivo(false);
+        assertEquals(EstadoSuscripcion.PENDIENTE_PAGO, s.getEstado());
+        assertFalse(s.isActivo());
+
+        System.out.println("[OK] flag y estado no se separan");
     }
 }

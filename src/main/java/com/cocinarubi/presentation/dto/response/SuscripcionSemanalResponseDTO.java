@@ -1,5 +1,6 @@
 package com.cocinarubi.presentation.dto.response;
 
+import com.cocinarubi.DBConstants.EstadoSuscripcion;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.OrigenSuscripcion;
 
@@ -18,6 +19,14 @@ public class SuscripcionSemanalResponseDTO {
     private MetodoPago metodoPago;
     private String codigoRecuperacion;
     private boolean activo;
+
+    /**
+     * Distingue una compra que espera la confirmación de pago de la cocina de una
+     * ya habilitada (CARD-149). Viaja junto a {@code activo}, que cuenta lo mismo
+     * en booleano, para que los fronts puedan mostrar el motivo y no solo el
+     * hecho de que no está activa.
+     */
+    private EstadoSuscripcion estado;
     private OrigenSuscripcion origen;
 
     // ── Épica Paquete (nullable: NULL para suscripciones legacy pre-épica) ──
@@ -71,6 +80,9 @@ public class SuscripcionSemanalResponseDTO {
 
     public String getCodigoRecuperacion() { return codigoRecuperacion; }
     public void setCodigoRecuperacion(String codigoRecuperacion) { this.codigoRecuperacion = codigoRecuperacion; }
+
+    public EstadoSuscripcion getEstado() { return estado; }
+    public void setEstado(EstadoSuscripcion estado) { this.estado = estado; }
 
     public boolean isActivo() { return activo; }
     public void setActivo(boolean activo) { this.activo = activo; }

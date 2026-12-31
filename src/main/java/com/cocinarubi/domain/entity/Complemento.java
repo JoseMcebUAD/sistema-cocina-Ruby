@@ -56,4 +56,8 @@ public class Complemento {
 
     @Column(name = "cobrar_siempre")
     private boolean cobrarSiempre;
+
+    // Etiqueta de agrupación para habilitar el swap en comidas con permiteSwapPredeterminados
+    @Column(name = "grupo_complemento", length = 100)
+    private String grupoComplemento;
 }

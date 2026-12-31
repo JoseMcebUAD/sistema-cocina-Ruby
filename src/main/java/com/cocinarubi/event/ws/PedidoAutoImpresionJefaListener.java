@@ -1,6 +1,8 @@
 package com.cocinarubi.event.ws;
 
 import com.cocinarubi.DBConstants.TipoEntidadImpresion;
+import com.cocinarubi.dao.PedidoRepository;
+import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.service.SesionUnicaJefaService;
 import com.cocinarubi.domain.service.impresion.ImpresoraService;
 import com.cocinarubi.presentation.dto.request.ImpresionRequestDTO;
@@ -11,6 +13,8 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+
+import java.util.Optional;
 
 /**
  * Escucha pedidos WEB+EFECTIVO confirmados y los envía automáticamente a la impresora
@@ -29,23 +33,37 @@ public class PedidoAutoImpresionJefaListener {
     private final SesionUnicaJefaService sesionUnicaJefaService;
     private final ImpresoraService impresoraService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final PedidoRepository pedidoRepository;
 
     public PedidoAutoImpresionJefaListener(SesionUnicaJefaService sesionUnicaJefaService,
                                             ImpresoraService impresoraService,
-                                            SimpMessagingTemplate messagingTemplate) {
+                                            SimpMessagingTemplate messagingTemplate,
+                                            PedidoRepository pedidoRepository) {
         this.sesionUnicaJefaService = sesionUnicaJefaService;
         this.impresoraService = impresoraService;
         this.messagingTemplate = messagingTemplate;
+        this.pedidoRepository = pedidoRepository;
     }
 
     /**
      * Genera los bytes ESC/POS del pedido y los envía al tópico JEFA si hay sesión activa.
      * Si no hay JEFA conectada, el evento se ignora silenciosamente.
+     *
+     * <p>Antes de emitir, relee el pedido para evitar un doble ticket cuando la cocina
+     * imprimió manualmente dentro de la ventana de auto-impresión. Como corre en
+     * {@code AFTER_COMMIT}, cualquier {@code marcarImpreso} ya commiteado es visible aquí.</p>
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onPedidoEfectivoWeb(PedidoAutoImpresionJefaEvent event) {
         if (!sesionUnicaJefaService.hayJefaActiva()) {
             log.debug("Auto-impresion omitida: no hay sesion JEFA activa (idPedido={})", event.getIdPedido());
+            return;
+        }
+
+        // PedidoRepository: relectura post-commit para descartar pedidos ya impresos manualmente
+        Optional<Pedido> pedidoOpt = pedidoRepository.findById(event.getIdPedido());
+        if (pedidoOpt.isEmpty() || pedidoOpt.get().isImpreso()) {
+            log.debug("Auto-impresion omitida: pedido {} ya impreso o no encontrado", event.getIdPedido());
             return;
         }
 

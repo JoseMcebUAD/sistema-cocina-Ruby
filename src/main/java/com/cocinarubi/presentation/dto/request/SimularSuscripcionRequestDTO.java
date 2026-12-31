@@ -1,6 +1,6 @@
 package com.cocinarubi.presentation.dto.request;
 
-import com.cocinarubi.DBConstants.TipoLineaCombo;
+import com.cocinarubi.DBConstants.CategoriaProducto;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -49,7 +49,7 @@ public class SimularSuscripcionRequestDTO {
         /** Tipo de línea (hoy solo COMIDA es elegible; el resto se ignora). */
         @NotNull(message = "tipoProducto no puede ser nulo")
         @JsonProperty("tipoProducto")
-        private TipoLineaCombo tipoProducto;
+        private CategoriaProducto tipoProducto;
 
         /** id_comida / id_desayuno / … según {@link #tipoProducto}. */
         @NotNull(message = "idProducto no puede ser nulo")
@@ -74,8 +74,8 @@ public class SimularSuscripcionRequestDTO {
         public String getItemId() { return itemId; }
         public void setItemId(String itemId) { this.itemId = itemId; }
 
-        public TipoLineaCombo getTipoProducto() { return tipoProducto; }
-        public void setTipoProducto(TipoLineaCombo tipoProducto) { this.tipoProducto = tipoProducto; }
+        public CategoriaProducto getTipoProducto() { return tipoProducto; }
+        public void setTipoProducto(CategoriaProducto tipoProducto) { this.tipoProducto = tipoProducto; }
 
         public Integer getIdProducto() { return idProducto; }
         public void setIdProducto(Integer idProducto) { this.idProducto = idProducto; }

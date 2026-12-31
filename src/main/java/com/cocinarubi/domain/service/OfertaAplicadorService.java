@@ -1,7 +1,6 @@
 package com.cocinarubi.domain.service;
 
 import com.cocinarubi.domain.entity.BasicoPedido;
-import com.cocinarubi.domain.entity.ComboPedido;
 import com.cocinarubi.domain.entity.ComidaPedido;
 import com.cocinarubi.domain.entity.OfertaPedido;
 import com.cocinarubi.domain.entity.OfertaPedidoLinea;
@@ -46,6 +45,7 @@ public class OfertaAplicadorService {
                     .oferta(aplicacion.getOferta())
                     .precioAplicado(aplicacion.getPrecioAplicado())
                     .ahorro(aplicacion.getAhorro())
+                    .nota(aplicacion.getNota())
                     .build();
             for (LineaConsumo linea : aplicacion.getLineas()) {
                 ofertaPedido.getLineas().add(OfertaPedidoLinea.builder()
@@ -70,7 +70,6 @@ public class OfertaAplicadorService {
             case COMIDA         -> ((ComidaPedido) linea.getLineaEntity()).getIdComidaPedido();
             case PRODUCTO_COCINA -> ((ProductoCocinaPedido) linea.getLineaEntity()).getIdProductoCocinaPedido();
             case BASICO         -> ((BasicoPedido) linea.getLineaEntity()).getIdBasicoPedido();
-            case COMBO          -> ((ComboPedido) linea.getLineaEntity()).getIdComboPedido();
         };
     }
 }

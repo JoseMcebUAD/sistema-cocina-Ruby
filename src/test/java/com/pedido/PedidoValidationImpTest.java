@@ -3,7 +3,6 @@ package com.pedido;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.DBConstants.PedidoCreadoDesde;
 import com.cocinarubi.dao.BasicoRepository;
-import com.cocinarubi.dao.ComboRepository;
 import com.cocinarubi.dao.ComidaRepository;
 import com.cocinarubi.dao.ComplementoRepository;
 import com.cocinarubi.dao.DesayunoRepository;
@@ -43,7 +42,6 @@ class PedidoValidationImpTest {
     @Mock private ComplementoRepository complementoRepository;
     @Mock private RutaRepository rutaRepository;
     @Mock private RegistroClienteRepository registroClienteRepository;
-    @Mock private ComboRepository comboRepository;
     @Mock private OfertaRepository ofertaRepository;
 
     private PedidoValidationImp validator;
@@ -54,7 +52,7 @@ class PedidoValidationImpTest {
         validator = new PedidoValidationImp(
                 comidaRepository, desayunoRepository, basicoRepository,
                 productoCocinaRepository, complementoRepository, rutaRepository,
-                registroClienteRepository, comboRepository, ofertaRepository);
+                registroClienteRepository, ofertaRepository);
 
         // Reflection: el helper es private en producción; lo invocamos directamente para evitar
         // armar un DTO que pase todas las demás validaciones del pipeline paralelo de validarPost().

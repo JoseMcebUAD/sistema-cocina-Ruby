@@ -34,6 +34,7 @@ public class ClienteWebRestTest {
 
     private String sessionToken;
     private int testProductoId;
+    private int testComidaId;
     private int createdPedidoId;
 
     // Cuenta web de prueba para los tests de login (HU23)
@@ -70,6 +71,25 @@ public class ClienteWebRestTest {
         );
         testProductoId = mapper.readTree(productoResp.getBody()).get("data").get("idProductoCocina").asInt();
         System.out.println("[SETUP] testProductoId=" + testProductoId);
+
+        // Comida mínima para el test de complementos vacíos en canal WEB (card-114)
+        String comidaJson = """
+                {
+                  "uuidComida": "web-test-comida-sin-comp",
+                  "nombreComida": "Comida Web Test Sin Complementos",
+                  "descripcion": "Para probar complementos:[] en canal WEB",
+                  "precioMedia": 60.00,
+                  "precioEntera": 90.00,
+                  "estatus": "DISPONIBLE",
+                  "destacado": false,
+                  "limiteComplemento": 3,
+                  "tipoComida": "FIJA"
+                }
+                """;
+        ResponseEntity<String> comidaResp = restTemplate.exchange(
+                "/comida", HttpMethod.POST, new HttpEntity<>(comidaJson, adminHeaders), String.class);
+        testComidaId = mapper.readTree(comidaResp.getBody()).get("data").get("idComida").asInt();
+        System.out.println("[SETUP] testComidaId=" + testComidaId);
     }
 
     @AfterAll
@@ -80,6 +100,10 @@ public class ClienteWebRestTest {
         }
         if (testProductoId > 0) {
             restTemplate.exchange("/producto-cocina/" + testProductoId, HttpMethod.DELETE,
+                    new HttpEntity<>(adminHeaders), String.class);
+        }
+        if (testComidaId > 0) {
+            restTemplate.exchange("/comida/" + testComidaId, HttpMethod.DELETE,
                     new HttpEntity<>(adminHeaders), String.class);
         }
         System.out.println("[TEARDOWN] datos de prueba eliminados");
@@ -343,12 +367,12 @@ public class ClienteWebRestTest {
         JsonNode content = data.get("content");
         assertNotNull(content, "El Page debe exponer el campo 'content'. Body: " + response.getBody());
         assertTrue(content.isArray(), "Se esperaba un array en 'data.content'. Body: " + response.getBody());
-        assertEquals(10, data.get("size").asInt(),
-                "Sin parametros, el size default debe ser 10. Body: " + response.getBody());
+        assertEquals(5, data.get("size").asInt(),
+                "Sin parametros y usuario anonimo, el size debe ser 5 (cap CARD-101). Body: " + response.getBody());
         assertEquals(0, data.get("number").asInt(),
                 "Sin parametros, number debe ser 0. Body: " + response.getBody());
-        assertTrue(content.size() <= 10,
-                "No debe retornar más elementos que el size solicitado. Body: " + response.getBody());
+        assertTrue(content.size() <= 5,
+                "No debe retornar más elementos que el size efectivo (cap anonimo=5). Body: " + response.getBody());
         System.out.println("[OK] pedidos paginado default | count=" + content.size());
     }
 
@@ -437,6 +461,15 @@ public class ClienteWebRestTest {
 
         String uuidCookie = extraerCookieDeLista(response, "uuid_cliente");
         assertNotNull(uuidCookie, "POST /web/cuenta/login debe emitir uuid_cliente. Headers: " + response.getHeaders());
+
+        // El login invalida el token anterior del dispositivo y emite uno nuevo.
+        // webHeaders debe actualizarse con el token fresco o todos los tests
+        // posteriores que lo usen recibirán 401.
+        webHeaders = new HttpHeaders();
+        webHeaders.setBearerAuth(loginToken);
+        webHeaders.setContentType(MediaType.APPLICATION_JSON);
+        webHeaders.add("X-Fingerprint", "test-fp-" + UUID.randomUUID());
+
         System.out.println("[OK] login correcto | id=" + data.get("idCuentaClienteWeb").asInt());
     }
 
@@ -625,6 +658,15 @@ public class ClienteWebRestTest {
                 "Sin snapshot, direccion debe ser null. Body: " + response.getBody());
         assertTrue(data.get("carritoActivo") == null || data.get("carritoActivo").isNull(),
                 "Sin snapshot, carritoActivo debe ser null. Body: " + response.getBody());
+
+        // El login rota el token; actualizar webHeaders para que los tests siguientes no reciban 401
+        String freshToken = extraerCookieDeLista(response, "session_token");
+        if (freshToken != null && !freshToken.isBlank()) {
+            webHeaders = new HttpHeaders();
+            webHeaders.setBearerAuth(freshToken);
+            webHeaders.setContentType(MediaType.APPLICATION_JSON);
+            webHeaders.add("X-Fingerprint", "test-fp-" + UUID.randomUUID());
+        }
         System.out.println("[OK] login sin snapshot → null en los tres campos");
     }
 
@@ -851,10 +893,45 @@ public class ClienteWebRestTest {
         System.out.println("[OK] size=0 y size=-1 reciben 400");
     }
 
+    @Test
+    @Order(26)
+    @DisplayName("POST /web/pedidos - comida con complementos:[] retorna 201 — canal WEB (CA3 card-114)")
+    public void crearPedido_web_comidaSinComplementos_retorna201() throws Exception {
+        // Junta 22-dic: no seleccionar complementos es válido también en el canal WEB.
+        // El canal WEB calcula el precio desde el catálogo, no desde precioUnitario.
+        String json = """
+                {
+                  "metodoPagoPrincipal": "EFECTIVO",
+                  "tipoPedido": "PICK_UP",
+                  "pedidoCreadoDesde": "WEB",
+                  "pagoClientePrincipal": 90.00,
+                  "uuidCliente": "%s",
+                  "nombreCliente": "Cliente Web Test Sin Complementos",
+                  "comidas": [
+                    {"idComida": %d, "tamanoPorcion": "ENTERA", "complementos": []}
+                  ],
+                  "desayunos": [], "basicos": [], "productosCocina": [], "combos": [],
+                  "saltarConfirmacion": true
+                }
+                """.formatted(uuidCliente, testComidaId);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/pedidos", HttpMethod.POST, new HttpEntity<>(json, webHeaders), String.class);
+
+        assertEquals(HttpStatus.CREATED, response.getStatusCode(),
+                "POST /web/pedidos con comida + complementos:[] falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        int pedidoId = data.get("idPedido").asInt();
+        assertTrue(pedidoId > 0, "idPedido inválido. Body: " + response.getBody());
+        // Auto-limpia: este test crea su propio pedido y lo elimina al terminar
+        restTemplate.exchange("/pedido/" + pedidoId, HttpMethod.DELETE, new HttpEntity<>(adminHeaders), String.class);
+        System.out.println("[OK] ST-CARD114 canal WEB complementos:[] → 201 | id=" + pedidoId);
+    }
+
     // ── CA6: Teléfono en login ────────────────────────────────────────────────
 
     @Test
-    @Order(26)
+    @Order(27)
     @DisplayName("POST /web/cuenta/login - Teléfono en request sin cuenta existente → se guarda (CA6)")
     public void login_conTelefono_guardaTelefono() throws Exception {
         // Cuenta nueva sin teléfono registrado
@@ -899,7 +976,7 @@ public class ClienteWebRestTest {
     }
 
     @Test
-    @Order(27)
+    @Order(28)
     @DisplayName("POST /web/cuenta/login - Sin teléfono en request → account.telefono sigue null (CA6: no pisa)")
     public void login_sinTelefono_mantieneNullEnCuenta() throws Exception {
         // La cuenta de HU23 se creó sin teléfono; al no mandarlo, debe seguir null
@@ -926,7 +1003,7 @@ public class ClienteWebRestTest {
     // ── CA5: Reset de contraseña ──────────────────────────────────────────────
 
     @Test
-    @Order(28)
+    @Order(29)
     @DisplayName("POST /web/cuenta/reset-password - Token inexistente → 400")
     public void resetPassword_tokenInexistente_responde400() throws Exception {
         String json = """
@@ -946,7 +1023,7 @@ public class ClienteWebRestTest {
     }
 
     @Test
-    @Order(29)
+    @Order(30)
     @DisplayName("POST /web/cuenta/reset-password - Body sin token → 400 de validación (Bean Validation)")
     public void resetPassword_sinToken_responde400Validacion() throws Exception {
         String json = """
@@ -965,15 +1042,18 @@ public class ClienteWebRestTest {
     }
 
     @Test
-    @Order(30)
-    @DisplayName("POST /web/cuenta/login - Teléfono > 20 chars → 400 de validación (@Size, no 500) (CA6)")
+    @Order(31)
+    @DisplayName("POST /web/cuenta/login - Teléfono > 30 chars → 400 de validación (@Size, no 500) (CA6)")
     public void login_telefonoDemasiadoLargo_responde400() throws Exception {
+        // 31 chars: supera el @Size(max=30) del DTO, que a su vez refleja el ancho de la
+        // columna cuenta_cliente_web.telefono VARCHAR(30). Sin la validacion llegaria a
+        // la BD en STRICT_TRANS_TABLES y revienta con 500 por overflow.
         String json = """
                 {
                   "correo": "%s",
                   "password": "%s",
                   "uuidCliente": "%s",
-                  "telefono": "123456789012345678901"
+                  "telefono": "1234567890123456789012345678901"
                 }
                 """.formatted(testCorreo, testPassword, uuidCliente);
 
@@ -982,7 +1062,7 @@ public class ClienteWebRestTest {
         );
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode(),
-                "Un teléfono > 20 chars debe rechazarse con 400 por @Size, no provocar 500. Body: " + response.getBody());
-        System.out.println("[OK] login teléfono > 20 chars → 400 validación");
+                "Un teléfono > 30 chars debe rechazarse con 400 por @Size, no provocar 500. Body: " + response.getBody());
+        System.out.println("[OK] login teléfono > 30 chars → 400 validación");
     }
 }

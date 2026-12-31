@@ -9,8 +9,10 @@ import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.entity.PedidoTarifaEspecial;
 import com.cocinarubi.domain.entity.TarifaEspecial;
 import com.cocinarubi.domain.mapper.PedidoMapper;
+import com.cocinarubi.domain.model.ConsumoSuscripcionAplicacion;
 import com.cocinarubi.domain.model.OfertaAplicacion;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
+import com.cocinarubi.event.ws.TipoEventoWeb;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.request.PedidoMetodoPagoDTO;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
@@ -50,6 +52,7 @@ public class PedidoService {
     private final ApplicationEventPublisher eventPublisher;
     private final TarifaEspecialRepository tarifaEspecialRepository;
     private final PedidoOfertaService pedidoOferta;
+    private final PedidoSuscripcionService pedidoSuscripcion;
 
     public PedidoService(PedidoRepository pedidoRepository,
             PedidoValidationImp pedidoValidation,
@@ -58,7 +61,8 @@ public class PedidoService {
             CatalogoPedidoService catalogoPedido,
             ApplicationEventPublisher eventPublisher,
             TarifaEspecialRepository tarifaEspecialRepository,
-            PedidoOfertaService pedidoOferta) {
+            PedidoOfertaService pedidoOferta,
+            PedidoSuscripcionService pedidoSuscripcion) {
         this.pedidoRepository = pedidoRepository;
         this.pedidoValidation = pedidoValidation;
         this.pedidoConfirmation = pedidoConfirmation;
@@ -67,6 +71,7 @@ public class PedidoService {
         this.eventPublisher = eventPublisher;
         this.tarifaEspecialRepository = tarifaEspecialRepository;
         this.pedidoOferta = pedidoOferta;
+        this.pedidoSuscripcion = pedidoSuscripcion;
     }
 
     @Transactional(readOnly = true)
@@ -79,6 +84,20 @@ public class PedidoService {
     @Transactional(readOnly = true)
     public PedidoResponseDTO findById(int id) {
         return pedidoMapper.toResponseDTO(findEntityById(id));
+    }
+
+    /**
+     * Carga el DTO de un pedido para los deltas STOMP del canal WEB, usando un
+     * {@code @EntityGraph} que evita el N+1 que haría {@code findById} al recorrer
+     * {@code comidasPedido}, {@code basicosPedido}, etc. desde el mapper.
+     *
+     * <p>Devuelve {@link java.util.Optional#empty()} si el pedido fue borrado entre
+     * el commit y el fire del listener (coalesce + AFTER_COMMIT dejan una ventana
+     * pequeña pero real), para que el caller decida si silenciar el delta.</p>
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<PedidoResponseDTO> findDtoParaDeltaWeb(int id) {
+        return pedidoRepository.findByIdConRelaciones(id).map(pedidoMapper::toResponseDTO);
     }
 
     @Transactional
@@ -96,9 +115,17 @@ public class PedidoService {
         List<OfertaAplicacion> aplicaciones = pedidoOferta.detectar(pedido, dto);
         catalogoPedido.aplicarDescuentoVolumen(pedido, pedidoOferta.extraerComidasConsumidas(aplicaciones));
 
-        // Precio base (líneas + domicilio) – ahorro de ofertas
+        // Cobertura de la suscripción semanal del cliente. Va después de las ofertas
+        // porque se calcula sobre el precio efectivo de cada línea, y antes del total
+        // porque es un descuento más, no un ajuste posterior. El cliente no la pide ni
+        // manda montos: sale de su uuid y de los precios del catálogo.
+        List<ConsumoSuscripcionAplicacion> consumos = pedidoSuscripcion.detectar(pedido);
+
+        // Precio base (líneas + domicilio) – ahorro de ofertas – cobertura de suscripción
         pedido.setPrecioFinalOrden(
-                catalogoPedido.calcularTotal(pedido).subtract(pedidoOferta.sumarAhorros(aplicaciones)));
+                catalogoPedido.calcularTotal(pedido)
+                        .subtract(pedidoOferta.sumarAhorros(aplicaciones))
+                        .subtract(pedidoSuscripcion.sumarCobertura(consumos)));
 
         // Tarifas especiales (solo en save; update preserva el snapshot)
         List<String> mensajesTarifas = aplicarTarifasActivas(pedido);
@@ -114,8 +141,12 @@ public class PedidoService {
 
         // Phase 2 — construir y asociar OfertaPedido/OfertaPedidoLinea con IDs reales
         guardado = pedidoOferta.guardar(guardado, aplicaciones);
+        // Mismo tiempo que las ofertas: las filas de consumo apuntan a las líneas, que
+        // recién tienen id después del flush de arriba.
+        pedidoSuscripcion.guardar(guardado, consumos);
 
         PedidoResponseDTO response = pedidoMapper.toResponseDTO(guardado);
+        response.setMontoCubiertoSuscripcion(pedidoSuscripcion.sumarCobertura(consumos));
         if (!mensajesTarifas.isEmpty()) {
             response.setTarifasAplicadas(mensajesTarifas);
         }
@@ -138,6 +169,13 @@ public class PedidoService {
         existente.setPedidoCreadoDesde(dto.getPedidoCreadoDesde());
         existente.setPagoClientePrincipal(dto.getPagoClientePrincipal());
         existente.setUuidCliente(dto.getUuidCliente());
+        // Si el DTO no trae nombre (o viene en blanco) se preserva el snapshot persistido:
+        // sobrescribir con null reintroducía el bug de V78 — el mapper caería al fallback
+        // de Cliente.nombre y el pedido perdería su identidad congelada.
+        String nombreNormalizado = normalizarNombreCliente(dto.getNombreCliente());
+        if (nombreNormalizado != null) {
+            existente.setNombreCliente(nombreNormalizado);
+        }
         existente.setComentario(dto.getComentario());
 
         // Limpiar todas las líneas para re-construir desde el DTO
@@ -145,7 +183,6 @@ public class PedidoService {
         existente.getDesayunosPedido().clear();
         existente.getBasicosPedido().clear();
         existente.getProductosCocina().clear();
-        existente.getCombosPedido().clear();
         existente.getOfertasPedido().clear();
 
         poblarLineas(existente, dto);
@@ -153,8 +190,16 @@ public class PedidoService {
         List<OfertaAplicacion> aplicaciones = pedidoOferta.detectar(existente, dto);
         catalogoPedido.aplicarDescuentoVolumen(existente, pedidoOferta.extraerComidasConsumidas(aplicaciones));
 
+        // La cobertura se recalcula sobre las líneas nuevas, pero excluyendo del cupo
+        // gastado lo que este mismo pedido ya tenía registrado: si contara, editar un
+        // pedido dentro de la ventana de 3 min se comería el cupo dos veces y la
+        // segunda pasada saldría sin descuento.
+        List<ConsumoSuscripcionAplicacion> consumos =
+                pedidoSuscripcion.detectar(existente, id);
+
         BigDecimal total = catalogoPedido.calcularTotal(existente)
-                .subtract(pedidoOferta.sumarAhorros(aplicaciones));
+                .subtract(pedidoOferta.sumarAhorros(aplicaciones))
+                .subtract(pedidoSuscripcion.sumarCobertura(consumos));
 
         // Las tarifas especiales se preservan como snapshot inmutable del momento del alta
         BigDecimal sumaTarifas = existente.getTarifasEspeciales().stream()
@@ -170,8 +215,11 @@ public class PedidoService {
 
         // Phase 2
         guardado = pedidoOferta.guardar(guardado, aplicaciones);
+        pedidoSuscripcion.guardar(guardado, consumos);
 
-        return pedidoMapper.toResponseDTO(guardado);
+        PedidoResponseDTO response = pedidoMapper.toResponseDTO(guardado);
+        response.setMontoCubiertoSuscripcion(pedidoSuscripcion.sumarCobertura(consumos));
+        return response;
     }
 
     /**
@@ -184,7 +232,7 @@ public class PedidoService {
         int filasAfectadas = pedidoRepository.marcarImpresoSiNoImpreso(id);
         boolean otorgado = filasAfectadas > 0;
         if (otorgado && PedidoCreadoDesde.WEB.equals(pedido.getPedidoCreadoDesde())) {
-            eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+            eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this, TipoEventoWeb.IMPRESO, id));
         }
         return otorgado;
     }
@@ -219,7 +267,8 @@ public class PedidoService {
         }
         Pedido guardado = pedidoRepository.save(pedido);
         if (PedidoCreadoDesde.WEB.equals(guardado.getPedidoCreadoDesde())) {
-            eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+            eventPublisher.publishEvent(
+                    new PedidoWebActualizadoEvent(this, TipoEventoWeb.ACTUALIZADO, guardado.getIdPedido()));
         }
         return pedidoMapper.toResponseDTO(guardado);
     }
@@ -231,13 +280,17 @@ public class PedidoService {
                 && !pedido.isImpreso();
         pedidoRepository.deleteById(id);
         if (eraWebSinImprimir) {
-            eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this));
+            eventPublisher.publishEvent(new PedidoWebActualizadoEvent(this, TipoEventoWeb.ELIMINADO, id));
         }
     }
 
     @Transactional(readOnly = true)
     public List<PedidoResponseDTO> findWebSinImprimir() {
-        return pedidoRepository.findByPedidoCreadoDesdeAndImpresoFalse(PedidoCreadoDesde.WEB)
+        LocalDateTime inicioDia = LocalDate.now(Constants.ZONA_MERIDA).atStartOfDay();
+        LocalDateTime finDia = inicioDia.plusDays(1).minusNanos(1);
+        return pedidoRepository
+                .findByPedidoCreadoDesdeAndImpresoFalseAndFechaExpedicionPedidoBetween(
+                        PedidoCreadoDesde.WEB, inicioDia, finDia)
                 .stream()
                 .map(pedidoMapper::toResponseDTO)
                 .toList();
@@ -249,6 +302,17 @@ public class PedidoService {
         LocalDateTime finDia = inicioDia.plusDays(1).minusNanos(1);
         return pedidoRepository.countByPedidoCreadoDesdeAndImpresoFalseAndFechaExpedicionPedidoBetween(
                 PedidoCreadoDesde.WEB, inicioDia, finDia);
+    }
+
+    /**
+     * Trim + colapso de blank a null para el nombre del cliente antes de persistirlo.
+     * Evita que la UI muestre strings vacíos o con solo espacios como si fueran nombres,
+     * y le permite al mapper confiar en que "no null" significa "hay nombre real".
+     */
+    private static String normalizarNombreCliente(String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private Pedido construirPedido(PedidoRequestDTO dto) {
@@ -265,6 +329,7 @@ public class PedidoService {
                 .pedidoCreadoDesde(dto.getPedidoCreadoDesde())
                 .pagoClientePrincipal(dto.getPagoClientePrincipal())
                 .uuidCliente(dto.getUuidCliente())
+                .nombreCliente(normalizarNombreCliente(dto.getNombreCliente()))
                 .fechaExpedicionPedido(ahora)
                 .fechaInicioVentana(inicioVentana)
                 .impreso(false)
@@ -284,7 +349,6 @@ public class PedidoService {
         catalogoPedido.agregarDesayunos(pedido, dto.getDesayunos(), canal);
         catalogoPedido.agregarBasicos(pedido, dto.getBasicos(), canal);
         catalogoPedido.agregarProductosCocina(pedido, dto.getProductosCocina(), canal);
-        catalogoPedido.agregarCombos(pedido, dto.getCombos(), canal);
         catalogoPedido.handleTipoPedido(pedido, dto);
     }
 

@@ -23,18 +23,36 @@ public class OfertaAplicacion {
     private final BigDecimal precioAplicado;
     private final BigDecimal ahorro;
     private final List<LineaConsumo> lineas;
+    private final String nota;
 
+    /**
+     * Aplicación sin nota del cliente, para la detección automática, que parte
+     * del pedido y no de una selección donde el cliente pudiera escribir algo.
+     */
     public OfertaAplicacion(Oferta oferta, BigDecimal precioAplicado, BigDecimal ahorro, List<LineaConsumo> lineas) {
+        this(oferta, precioAplicado, ahorro, lineas, null);
+    }
+
+    public OfertaAplicacion(Oferta oferta, BigDecimal precioAplicado, BigDecimal ahorro,
+                            List<LineaConsumo> lineas, String nota) {
         this.oferta = oferta;
         this.precioAplicado = precioAplicado;
         this.ahorro = ahorro;
         this.lineas = lineas;
+        this.nota = nota;
     }
 
     public Oferta getOferta() { return oferta; }
     public BigDecimal getPrecioAplicado() { return precioAplicado; }
     public BigDecimal getAhorro() { return ahorro; }
     public List<LineaConsumo> getLineas() { return lineas; }
+
+    /**
+     * Indicación que el cliente escribió para esta oferta («sin cebolla»), o
+     * {@code null} si no escribió nada o si la aplicación salió de la detección
+     * automática. Se traslada tal cual a {@code OfertaPedido.nota}.
+     */
+    public String getNota() { return nota; }
 
     /**
      * Referencia a una línea del pedido que fue consumida por esta aplicación de oferta.

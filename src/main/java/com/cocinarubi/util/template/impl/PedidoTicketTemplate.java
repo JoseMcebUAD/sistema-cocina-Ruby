@@ -2,15 +2,21 @@ package com.cocinarubi.util.template.impl;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.cocinarubi.Constants;
 import com.cocinarubi.DBConstants.TipoDescuento;
+import com.cocinarubi.DBConstants.TipoEntidadOferta;
 import com.cocinarubi.presentation.dto.response.BasicoPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.ComidaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.DesayunoPedidoResponseDTO;
-import com.cocinarubi.presentation.dto.response.ComboPedidoResponseDTO;
+import com.cocinarubi.presentation.dto.response.OfertaPedidoLineaResponseDTO;
+import com.cocinarubi.presentation.dto.response.OfertaPedidoResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoDomicilioCocinaResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoDomicilioResponseDTO;
 import com.cocinarubi.presentation.dto.response.ProductoCocinaPedidoResponseDTO;
@@ -78,12 +84,18 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         renderDomicilioCocina(escpos, data.getDomicilioCocina(), data.getTarifasEspeciales());
         escpos.feed(1);
 
-        // Líneas de productos
-        renderComidas(escpos, data.getComidas());
+        // Índices de líneas ya consumidas por alguna oferta — se rinderean dentro
+        // del bloque de oferta y no deben repetirse en el listado individual.
+        ConsumoOfertas consumo = indexarConsumoDeOfertas(data.getOfertasAplicadas());
+
+        // Las ofertas se imprimen primero, con el mismo tamaño que un ítem normal
+        renderOfertas(escpos, data.getOfertasAplicadas());
+
+        // Líneas de productos (filtradas por lo ya consumido en ofertas)
+        renderComidas(escpos, data.getComidas(), consumo.comidas);
         renderDesayunos(escpos, data.getDesayunos());
-        renderBasicos(escpos, data.getBasicos());
-        renderProductosCocina(escpos, data.getProductosCocina());
-        renderCombos(escpos, data.getCombos());
+        renderBasicos(escpos, data.getBasicos(), consumo.basicos);
+        renderProductosCocina(escpos, data.getProductosCocina(), consumo.productosCocina);
 
         // Nota libre del operador (comentario del pedido)
         renderComentario(escpos, data.getComentario());
@@ -91,16 +103,55 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         escpos.feed(5);
     }
 
+    /** Agrupa las PKs de líneas consumidas por ofertas, segmentadas por tipo. */
+    private static final class ConsumoOfertas {
+        final Set<Integer> comidas = new HashSet<>();
+        final Set<Integer> basicos = new HashSet<>();
+        // idProductoCocinaPedido -> cantidad total consumida por ofertas (acumulado)
+        final Map<Integer, Integer> productosCocina = new HashMap<>();
+    }
+
+    private ConsumoOfertas indexarConsumoDeOfertas(List<OfertaPedidoResponseDTO> ofertas) {
+        ConsumoOfertas c = new ConsumoOfertas();
+        if (ofertas == null) return c;
+        for (OfertaPedidoResponseDTO o : ofertas) {
+            if (o.getProductos() == null) continue;
+            for (OfertaPedidoLineaResponseDTO ln : o.getProductos()) {
+                Integer idLinea = ln.getIdLineaPedido();
+                if (idLinea == null) continue;
+                TipoEntidadOferta tipo = ln.getTipoEntidad();
+                if (tipo == null) continue;
+                switch (tipo) {
+                    case COMIDA -> c.comidas.add(idLinea);
+                    case BASICO -> c.basicos.add(idLinea);
+                    case PRODUCTO_COCINA -> c.productosCocina.merge(
+                            idLinea, ln.getCantidadConsumida(), Integer::sum);
+                }
+            }
+        }
+        return c;
+    }
+
     @Override
     protected void renderFooter(EscPos escpos) throws IOException {
         escpos.cut(EscPos.CutMode.FULL);
     }
 
-    private void renderComidas(EscPos escpos, List<ComidaPedidoResponseDTO> comidas) throws IOException {
+    private void renderComidas(EscPos escpos, List<ComidaPedidoResponseDTO> comidas,
+                               Set<Integer> comidasConsumidasPorOferta) throws IOException {
         if (comidas == null || comidas.isEmpty()) return;
 
-        for (int i = 0; i < comidas.size(); i++) {
-            ComidaPedidoResponseDTO comida = comidas.get(i);
+        // Primero descarto las comidas ya listadas dentro de una oferta
+        List<ComidaPedidoResponseDTO> visibles = new ArrayList<>();
+        for (ComidaPedidoResponseDTO c : comidas) {
+            if (!comidasConsumidasPorOferta.contains(c.getIdComidaPedido())) {
+                visibles.add(c);
+            }
+        }
+        if (visibles.isEmpty()) return;
+
+        for (int i = 0; i < visibles.size(); i++) {
+            ComidaPedidoResponseDTO comida = visibles.get(i);
             BigDecimal precioEfectivo = comida.getPrecioUnitario();
             String precio = FORMATO_PRECIO.format(precioEfectivo);
             for (String linea : formatter.formatProductBlock(comida, precio, anchoEfectivo)) {
@@ -110,7 +161,7 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
             for (String linea : formatter.formatearNota(comida.getNota(), anchoEfectivo)) {
                 escpos.writeLF(subtitleStyle, linea);
             }
-            if (i < comidas.size() - 1) {
+            if (i < visibles.size() - 1) {
                 escpos.writeLF("----");
             }
         }
@@ -131,9 +182,11 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         }
     }
 
-    private void renderBasicos(EscPos escpos, List<BasicoPedidoResponseDTO> basicos) throws IOException {
+    private void renderBasicos(EscPos escpos, List<BasicoPedidoResponseDTO> basicos,
+                               Set<Integer> basicosConsumidosPorOferta) throws IOException {
         if (basicos == null || basicos.isEmpty()) return;
         for (BasicoPedidoResponseDTO b : basicos) {
+            if (basicosConsumidosPorOferta.contains(b.getIdBasicoPedido())) continue;
             BigDecimal precioEfectivo = b.isDescuento() ? b.getPrecioDescuento() : b.getPrecioUnitario();
             String precio = FORMATO_PRECIO.format(precioEfectivo);
             for (String linea : formatter.formatBasicoBlock(b, precio, anchoEfectivo)) {
@@ -146,33 +199,20 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         }
     }
 
-    private void renderProductosCocina(EscPos escpos, List<ProductoCocinaPedidoResponseDTO> productos) throws IOException {
+    private void renderProductosCocina(EscPos escpos, List<ProductoCocinaPedidoResponseDTO> productos,
+                                       Map<Integer, Integer> cantidadConsumidaPorOferta) throws IOException {
         if (productos == null || productos.isEmpty()) return;
         for (ProductoCocinaPedidoResponseDTO p : productos) {
-            String descripcion = p.getCantidad() + "x " + p.getNombreProducto();
+            int consumido = cantidadConsumidaPorOferta.getOrDefault(p.getIdProductoCocinaPedido(), 0);
+            int restante = p.getCantidad() - consumido;
+            if (restante <= 0) continue;
+
+            String descripcion = restante + "x " + p.getNombreProducto();
             BigDecimal precioEfectivo = p.isDescuento() ? p.getPrecioDescuento() : p.getPrecioUnitario();
             String precio = FORMATO_PRECIO.format(
-                    precioEfectivo.multiply(java.math.BigDecimal.valueOf(p.getCantidad())));
+                    precioEfectivo.multiply(java.math.BigDecimal.valueOf(restante)));
             for (String linea : formatter.formatearDetalleOrden(descripcion, precio, anchoEfectivo)) {
                 escpos.writeLF(subtitleStyle, linea);
-            }
-            for (String linea : formatter.formatearNota(p.getNota(), anchoEfectivo)) {
-                escpos.writeLF(subtitleStyle, linea);
-            }
-        }
-    }
-
-    // Renderiza cada combo como un bloque tipo comida: encabezado "COMBO <descripcion>",
-    // sublíneas "  - producto" por cada producto incluido, y precio (unitario × cantidad) alineado a la derecha.
-    private void renderCombos(EscPos escpos, List<ComboPedidoResponseDTO> combos) throws IOException {
-        if (combos == null || combos.isEmpty()) return;
-        for (ComboPedidoResponseDTO p : combos) {
-            BigDecimal precioEfectivo = p.isDescuento() ? p.getPrecioDescuento() : p.getPrecioUnitario();
-            String precio = FORMATO_PRECIO.format(
-                    precioEfectivo.multiply(java.math.BigDecimal.valueOf(p.getCantidad())));
-            for (String linea : formatter.formatComboBlock(p, precio, anchoEfectivo)) {
-                if (linea.isEmpty()) escpos.feed(1);
-                else escpos.writeLF(subtitleStyle, linea);
             }
             for (String linea : formatter.formatearNota(p.getNota(), anchoEfectivo)) {
                 escpos.writeLF(subtitleStyle, linea);
@@ -241,6 +281,43 @@ public class PedidoTicketTemplate extends AbstractOrderTemplate<PedidoTicketData
         escpos.write("Pago en " + ETIQUETA_METODO_PAGO.getOrDefault(
                 data.getMetodoPagoSecundario().name(), data.getMetodoPagoSecundario().name()) + ": ")
               .writeLF(subtitleStyle, FORMATO_PRECIO.format(pagoSecundario));
+    }
+
+    private void renderOfertas(EscPos escpos, List<OfertaPedidoResponseDTO> ofertas) throws IOException {
+        if (ofertas == null || ofertas.isEmpty()) return;
+
+        for (int i = 0; i < ofertas.size(); i++) {
+            OfertaPedidoResponseDTO o = ofertas.get(i);
+
+            // Línea principal (nombre + precio aplicado) con el mismo tamaño que un ítem normal
+            for (String linea : formatter.formatearDetalleOrden(
+                    o.getNombreOferta(),
+                    FORMATO_PRECIO.format(o.getPrecioAplicado()),
+                    anchoEfectivo)) {
+                escpos.writeLF(subtitleStyle, linea);
+            }
+
+            // Desglose de productos consumidos
+            if (o.getProductos() != null) {
+                for (OfertaPedidoLineaResponseDTO ln : o.getProductos()) {
+                    escpos.writeLF(subtitleStyle,
+                            "  - " + ln.getCantidadConsumida() + "x " + ln.getNombreProducto());
+                }
+            }
+
+            // Nota del cliente, con el mismo «>> » que lleva la de un platillo
+            // suelto. Va después del desglose porque habla de la oferta entera,
+            // no del último producto listado. Sin esto la cocina nunca veía el
+            // comentario del combo, que es su única personalización.
+            for (String linea : formatter.formatearNota(o.getNota(), anchoEfectivo)) {
+                escpos.writeLF(subtitleStyle, linea);
+            }
+
+            if (i < ofertas.size() - 1) {
+                escpos.writeLF("----");
+            }
+        }
+        escpos.writeLF(Constants.SEPARADOR_TICKET).feed(1);
     }
 
     // Nota libre del operador; se imprime al final antes del corte

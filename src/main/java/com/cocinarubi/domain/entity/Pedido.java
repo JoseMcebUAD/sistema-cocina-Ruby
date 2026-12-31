@@ -36,7 +36,6 @@ import java.util.List;
  *   <li>{@link DesayunoPedido} — líneas de platillos de desayuno.</li>
  *   <li>{@link ProductoCocinaPedido} — líneas de snacks, charolas y bebidas.</li>
  *   <li>{@link BasicoPedido} — líneas de paquetes básicos.</li>
- *   <li>{@link ComboPedido} — líneas de combos (promociones).</li>
  *   <li>{@link PedidoTarifaEspecial} — tarifas especiales aplicadas al momento de creación (solo DOMICILIO).</li>
  * </ul>
  * </p>
@@ -93,6 +92,13 @@ public class Pedido {
 
     @Column(name = "uuid_cliente", length = 45)
     private String uuidCliente;
+
+    // Snapshot del nombre del cliente al momento del alta/edición. Para COCINA pick-up/mostrador
+    // también vive en PedidoCocina.nombreCliente y para COCINA domicilio en RegistroCliente;
+    // para WEB es la única copia inmutable (Cliente.nombre no sirve: es un cache por dispositivo
+    // que se sobrescribe con cada pedido nuevo del mismo uuid).
+    @Column(name = "nombre_cliente", length = 255)
+    private String nombreCliente;
 
     @Column(name = "impreso")
     private boolean impreso;
@@ -159,10 +165,6 @@ public class Pedido {
 
     @Builder.Default
     @OneToMany(mappedBy = "pedido", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
-    private List<ComboPedido> combosPedido = new ArrayList<>();
-
-    @Builder.Default
-    @OneToMany(mappedBy = "pedido", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<PedidoTarifaEspecial> tarifasEspeciales = new ArrayList<>();
 
     @Builder.Default
@@ -191,11 +193,6 @@ public class Pedido {
     public void addBasicoPedido(BasicoPedido item) {
         item.setPedido(this);
         this.basicosPedido.add(item);
-    }
-
-    public void addComboPedido(ComboPedido item) {
-        item.setPedido(this);
-        this.combosPedido.add(item);
     }
 
     public void addOfertaPedido(OfertaPedido item) {

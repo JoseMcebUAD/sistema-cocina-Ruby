@@ -78,11 +78,18 @@ public interface CatalogoEstadisticasRepository extends JpaRepository<Pedido, In
             @Param("tipoPedido") DBConstants.TipoPedido tipoPedido
     );
 
-    /** Suma unidades de combos y cuenta combos distintos vendidos. */
+    /**
+     * Suma unidades de combos y cuenta combos distintos vendidos.
+     * Tras la unificación con Oferta, un combo es una Oferta con {@code tipo = COMBO}:
+     * cada aplicación es una {@link com.cocinarubi.domain.entity.OfertaPedido}. El concepto
+     * de "cantidad" por línea desaparece (una oferta se aplica 1 vez); por eso se usa
+     * {@code COUNT(*)} para unidades y {@code COUNT DISTINCT} para variedad.
+     */
     @Query("""
-            SELECT COALESCE(SUM(cp.cantidad), 0), COUNT(DISTINCT cp.combo.idCombo)
-            FROM ComboPedido cp JOIN cp.pedido p
-            WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
+            SELECT COUNT(op), COUNT(DISTINCT op.oferta.idOferta)
+            FROM OfertaPedido op JOIN op.pedido p
+            WHERE op.oferta.tipo = com.cocinarubi.DBConstants.TipoOferta.COMBO
+              AND (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
               AND (:hasta IS NULL OR p.fechaExpedicionPedido <= :hasta)
               AND (:tipoPedido IS NULL OR p.tipoPedido = :tipoPedido)
             """)
@@ -197,19 +204,24 @@ public interface CatalogoEstadisticasRepository extends JpaRepository<Pedido, In
             @Param("tipoPedido") DBConstants.TipoPedido tipoPedido
     );
 
-    /** Ventas por combo: precio_unitario * cantidad por línea. */
+    /**
+     * Ventas por combo: cada aplicación de oferta tipo COMBO suma su {@code precioAplicado}.
+     * Tras la unificación, "cantidad" ya no existe a nivel de línea (cada OfertaPedido es una aplicación);
+     * se usa {@code COUNT(op)} como contador de unidades.
+     */
     @Query("""
-            SELECT combo.descripcion,
-                   COALESCE(SUM(cp.cantidad), 0),
-                   COALESCE(SUM(cp.precioUnitario * cp.cantidad), 0),
-                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.EFECTIVO      THEN cp.precioUnitario * cp.cantidad ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA OR p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO THEN cp.precioUnitario * cp.cantidad ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TARJETA       THEN cp.precioUnitario * cp.cantidad ELSE 0 END), 0)
-            FROM ComboPedido cp JOIN cp.pedido p JOIN cp.combo combo
-            WHERE (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
+            SELECT op.oferta.nombre,
+                   COUNT(op),
+                   COALESCE(SUM(op.precioAplicado), 0),
+                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.EFECTIVO      THEN op.precioAplicado ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TRANSFERENCIA OR p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.MERCADO_PAGO THEN op.precioAplicado ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN p.metodoPagoPrincipal = com.cocinarubi.DBConstants.MetodoPago.TARJETA       THEN op.precioAplicado ELSE 0 END), 0)
+            FROM OfertaPedido op JOIN op.pedido p
+            WHERE op.oferta.tipo = com.cocinarubi.DBConstants.TipoOferta.COMBO
+              AND (:desde IS NULL OR p.fechaExpedicionPedido >= :desde)
               AND (:hasta IS NULL OR p.fechaExpedicionPedido <= :hasta)
               AND (:tipoPedido IS NULL OR p.tipoPedido = :tipoPedido)
-            GROUP BY combo.idCombo, combo.descripcion
+            GROUP BY op.oferta.idOferta, op.oferta.nombre
             """)
     List<Object[]> findProductosCombo(
             @Param("desde") LocalDateTime desde,

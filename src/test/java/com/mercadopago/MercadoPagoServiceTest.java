@@ -29,6 +29,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -304,10 +305,12 @@ class MercadoPagoServiceTest {
                 "HU33: webhook duplicado sobre pedido ya pagado no debe reiniciar la ventana");
     }
 
-    // ── HU105 — Auto-impresion al llegar el webhook ──────────────────────────
+    // ── HU105/HU37 — Auto-impresion diferida al scheduler ───────────────────
 
     @Test
-    void pagoApproved_emitePedidoAutoImpresionJefaEvent_HU105() throws Exception {
+    void pagoApproved_noEmitePedidoAutoImpresionJefaEvent_HU37() throws Exception {
+        // HU37: la auto-impresión de MERCADO_PAGO se difiere al scheduler;
+        // el webhook solo setea pagado + fechaInicioVentana.
         String paymentId = "150";
         String secret = "s";
         String reqId = "r105";
@@ -330,14 +333,42 @@ class MercadoPagoServiceTest {
 
         service.procesarNotificacion(paymentId, "ts=800,v1=" + sig, reqId);
 
-        // publishEvent se invoca DOS veces en el path approved:
-        //   1) PedidoWebActualizadoEvent — refresco de dashboard mobile
-        //   2) PedidoAutoImpresionJefaEvent — HU105
-        // argThat filtra por tipo para contar solo las de HU105 y evitar el
-        // "wanted 1 but was 2" que da ArgumentCaptor.capture() sin filtro.
-        verify(eventPublisher).publishEvent(org.mockito.ArgumentMatchers.argThat(
-                e -> e instanceof PedidoAutoImpresionJefaEvent
-                        && ((PedidoAutoImpresionJefaEvent) e).getIdPedido() == 200));
+        // Solo PedidoWebActualizadoEvent debe publicarse; PedidoAutoImpresionJefaEvent
+        // queda diferido al VentanaConfirmacionScheduler (HU37).
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+    }
+
+    @Test
+    void pagoApproved_pedidoYaConfirmadoACocina_noReemiteAutoImpresion_HU37() throws Exception {
+        // HU37 — después de que el scheduler llama confirmarACocina (confirmadoCocinaEn set),
+        // un webhook posterior de MP no reemite PedidoAutoImpresionJefaEvent.
+        // El early-return de isPagado() lo garantiza sin necesidad de chequear confirmadoCocinaEn.
+        String paymentId = "160";
+        String secret = "s";
+        String reqId = "rPostConf";
+        String sig = firmar(paymentId, reqId, "900", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(160L, "approved", "approved",
+                "PEDIDO_210", new BigDecimal("100.00"), new BigDecimal("96.50"));
+        doReturn(payment).when(service).findPayment(paymentId);
+
+        when(transaccionRepository.findByPaymentId("160")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any())).thenReturn(true);
+
+        com.cocinarubi.domain.entity.Pedido pedido = new com.cocinarubi.domain.entity.Pedido();
+        pedido.setIdPedido(210);
+        pedido.setPagado(true);
+        // simula que el scheduler ya selló el pedido a cocina antes de este webhook
+        pedido.setConfirmadoCocinaEn(LocalDateTime.of(2026, 12, 25, 10, 5));
+        when(pedidoRepository.findById(210)).thenReturn(Optional.of(pedido));
+
+        service.procesarNotificacion(paymentId, "ts=900,v1=" + sig, reqId);
+
+        // isPagado() activa el early-return → sin save, sin eventos
+        verify(pedidoRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+        verify(eventPublisher, never()).publishEvent(any(PedidoWebActualizadoEvent.class));
     }
 
     @Test

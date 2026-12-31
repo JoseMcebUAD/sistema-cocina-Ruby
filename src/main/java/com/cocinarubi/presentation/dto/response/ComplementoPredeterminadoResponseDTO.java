@@ -14,6 +14,9 @@ public class ComplementoPredeterminadoResponseDTO {
     private BigDecimal precioExtra;
     private boolean cobrarSiempre;
     private int cantidad;
+    // Etiqueta de agrupación — necesaria para que el front-end sepa qué complementos son
+    // intercambiables entre sí cuando permiteSwapPredeterminados=true en la comida
+    private String grupoComplemento;
 
     public ComplementoPredeterminadoResponseDTO() {}
 
@@ -41,4 +44,7 @@ public class ComplementoPredeterminadoResponseDTO {
 
     public int getCantidad() { return cantidad; }
     public void setCantidad(int cantidad) { this.cantidad = cantidad; }
+
+    public String getGrupoComplemento() { return grupoComplemento; }
+    public void setGrupoComplemento(String grupoComplemento) { this.grupoComplemento = grupoComplemento; }
 }
