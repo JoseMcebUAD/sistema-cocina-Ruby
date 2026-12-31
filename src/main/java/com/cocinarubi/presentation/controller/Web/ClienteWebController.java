@@ -23,6 +23,8 @@ import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO
 import com.cocinarubi.presentation.dto.response.OfertaMenuDTO;
 import com.cocinarubi.presentation.dto.response.OfertaPreviewResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
+import com.cocinarubi.presentation.dto.web.CarritoWebRequestDTO;
+import com.cocinarubi.presentation.dto.web.CarritoWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.LoginWebRequestDTO;
@@ -343,6 +345,41 @@ public class ClienteWebController {
         return ResponseEntity.ok(ApiResponse.exito(200,
                 "Si existe una cuenta con ese correo, recibirás las instrucciones de recuperación", null));
     }
+
+    // Guarda el carrito web antes del checkout con Mercado Pago (MP Fase 3).
+    // El body es un JSON opaco: el backend lo almacena sin parsear y el webhook
+    // de MP lo lee al aprobarse el pago para construir el Pedido.
+    @PatchMapping("/carrito")
+    public ResponseEntity<ApiResponse<CarritoGuardadoResponse>> guardarCarrito(
+            @Valid @RequestBody CarritoWebRequestDTO dto,
+            HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        clienteWebService.guardarCarrito(autenticado.getUuidCliente(), dto.getCarrito());
+        return ResponseEntity.ok(ApiResponse.exito(200, "Carrito guardado correctamente",
+                new CarritoGuardadoResponse(true)));
+    }
+
+    // Recupera el carrito guardado del cliente; devuelve carrito=null si no hay checkout MP en vuelo.
+    @GetMapping("/carrito")
+    public ResponseEntity<ApiResponse<CarritoWebResponseDTO>> obtenerCarrito(HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        return ResponseEntity.ok(ApiResponse.exito(200, "Carrito obtenido correctamente",
+                CarritoWebResponseDTO.builder()
+                        .carrito(clienteWebService.obtenerCarrito(autenticado.getUuidCliente()))
+                        .build()));
+    }
+
+    // Elimina el carrito guardado. Usado por el abandono explicito del checkout; el
+    // webhook de MP tambien lo hara al crear el Pedido desde el carrito.
+    @DeleteMapping("/carrito")
+    public ResponseEntity<Void> eliminarCarrito(HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        clienteWebService.eliminarCarrito(autenticado.getUuidCliente());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Respuesta minima de PATCH /web/carrito para dar feedback al frontend. */
+    public record CarritoGuardadoResponse(boolean carritoGuardado) {}
 
     /**
      * @deprecated Sin uso activo. El carrito web usa {@code GET /web/ofertas?tipoPedido=}

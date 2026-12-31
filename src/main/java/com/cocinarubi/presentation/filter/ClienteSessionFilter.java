@@ -39,7 +39,8 @@ public class ClienteSessionFilter extends OncePerRequestFilter {
         return !path.startsWith("/menu-web")
                 && !path.startsWith("/web/pedidos")
                 && !path.startsWith("/web/pagos")
-                && !path.startsWith("/web/suscripciones");
+                && !path.startsWith("/web/suscripciones")
+                && !path.startsWith("/web/carrito");
     }
 
     @Override
