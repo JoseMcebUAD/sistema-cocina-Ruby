@@ -571,7 +571,7 @@ public class MercadoPagoService {
         log.info("MercadoPago webhook: suscripcion {} activada", idSuscripcion);
     }
 
-    TipoEntidad parsearTipoEntidad(String externalReference) {
+    public TipoEntidad parsearTipoEntidad(String externalReference) {
         if (externalReference == null) {
             throw new BusinessException("External reference ausente", HttpStatus.BAD_REQUEST);
         }
@@ -588,7 +588,7 @@ public class MercadoPagoService {
      * del carrito es el uuid_cliente (string), no un Long; ese uuid queda en
      * {@code external_reference} y Card 136 lo lee desde ahi.
      */
-    Long parsearEntidadId(String externalReference) {
+    public Long parsearEntidadId(String externalReference) {
         if (externalReference != null && externalReference.startsWith(EXTERNAL_REF_CARRITO)) {
             return null;
         }
