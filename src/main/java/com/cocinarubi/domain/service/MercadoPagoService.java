@@ -14,9 +14,13 @@ import com.cocinarubi.domain.entity.SuscripcionSemanal;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.event.ws.TipoEventoWeb;
+import com.cocinarubi.domain.entity.Cliente;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO;
 import com.cocinarubi.util.MercadoPagoSignatureValidator;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mercadopago.client.preference.PreferenceBackUrlsRequest;
 import com.mercadopago.client.preference.PreferenceClient;
 import com.mercadopago.client.preference.PreferenceItemRequest;
@@ -58,6 +62,9 @@ public class MercadoPagoService {
     private static final String STATUS_APPROVED = "approved";
     private static final String EXTERNAL_REF_PEDIDO = "PEDIDO_";
     private static final String EXTERNAL_REF_SUSCRIPCION = "SUSCRIPCION_";
+    /** Prefijo del external_reference usado por el checkout de carrito (MP Fase 3). */
+    static final String EXTERNAL_REF_CARRITO = "CARRITO_";
+    private static final String METODO_PAGO_MP = "MERCADO_PAGO";
 
     private final MercadoPagoProperties mpProperties;
     private final MercadoPagoSignatureValidator signatureValidator;
@@ -66,6 +73,7 @@ public class MercadoPagoService {
     private final PedidoRepository pedidoRepository;
     private final SuscripcionSemanalRepository suscripcionRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final ObjectMapper objectMapper;
 
     public MercadoPagoService(MercadoPagoProperties mpProperties,
                               MercadoPagoSignatureValidator signatureValidator,
@@ -73,7 +81,8 @@ public class MercadoPagoService {
                               MercadoPagoTransaccionPersistidor transaccionPersistidor,
                               PedidoRepository pedidoRepository,
                               SuscripcionSemanalRepository suscripcionRepository,
-                              ApplicationEventPublisher eventPublisher) {
+                              ApplicationEventPublisher eventPublisher,
+                              ObjectMapper objectMapper) {
         this.mpProperties = mpProperties;
         this.signatureValidator = signatureValidator;
         this.transaccionRepository = transaccionRepository;
@@ -81,6 +90,7 @@ public class MercadoPagoService {
         this.pedidoRepository = pedidoRepository;
         this.suscripcionRepository = suscripcionRepository;
         this.eventPublisher = eventPublisher;
+        this.objectMapper = objectMapper;
     }
 
     // Separado para poder mockear la creacion del cliente en tests. Visibilidad
@@ -128,6 +138,71 @@ public class MercadoPagoService {
             case PICK_UP   -> "Para recoger en sucursal";
             case MOSTRADOR -> "Pago de orden de alimentos";
         };
+        return crearPreference(externalReference, titulo, descripcion, monto);
+    }
+
+    /**
+     * Crea una preference en MP para un carrito web antes de registrar el Pedido (MP Fase 3).
+     *
+     * <p>A diferencia de {@link #crearPreferencePedido(Pedido)}, no hay un Pedido en BD
+     * todavia: la preference se cotiza desde el {@code carrito_activo} persistido en
+     * {@code cliente.carrito_activo} (Card 134) y el Pedido se crea recien cuando el
+     * webhook reciba el pago aprobado (Card 136). El {@code external_reference} lleva
+     * el {@code uuid_cliente} con prefijo {@code CARRITO_} para que el webhook sepa que
+     * debe construir el Pedido desde el carrito en lugar de actualizar uno existente.</p>
+     *
+     * <p>Contrato del JSON del carrito: debe exponer un campo top-level
+     * {@code precioFinalOrden} (BigDecimal > 0) y {@code metodoPagoPrincipal} con valor
+     * {@code "MERCADO_PAGO"}. El frontend ya calcula este total para mostrarlo al cliente.
+     * La validacion de que ese total coincide con la suma real de productos la hace
+     * {@code CarritoCheckoutService} al crear el Pedido tras el webhook (Card 136); aqui
+     * se usa como cotizacion para la preference.</p>
+     */
+    public MercadoPagoPreferenceResponseDTO crearPreferenceCarrito(Cliente cliente, String carritoJson) {
+        if (cliente == null || cliente.getUuidCliente() == null || cliente.getUuidCliente().isBlank()) {
+            throw new BusinessException("Cliente requerido para crear preference", HttpStatus.BAD_REQUEST);
+        }
+        if (carritoJson == null || carritoJson.isBlank()) {
+            throw new BusinessException(
+                    "No hay carrito activo para iniciar el pago",
+                    HttpStatus.BAD_REQUEST);
+        }
+
+        JsonNode carrito;
+        try {
+            // objectMapper: parsea el blob opaco solo para extraer total y metodo;
+            // la estructura del carrito la define el frontend y el backend no la valida.
+            carrito = objectMapper.readTree(carritoJson);
+        } catch (JsonProcessingException e) {
+            log.warn("Carrito activo mal formado para uuid={}: {}", cliente.getUuidCliente(), e.getOriginalMessage());
+            throw new BusinessException(
+                    "El carrito guardado esta mal formado",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+
+        JsonNode metodoNode = carrito.get("metodoPagoPrincipal");
+        if (metodoNode == null || !METODO_PAGO_MP.equals(metodoNode.asText())) {
+            throw new BusinessException(
+                    "El carrito no esta configurado para pagarse con MercadoPago",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+
+        JsonNode totalNode = carrito.get("precioFinalOrden");
+        if (totalNode == null || !totalNode.isNumber()) {
+            throw new BusinessException(
+                    "El carrito no tiene precio final para iniciar el pago",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        BigDecimal monto = totalNode.decimalValue();
+        if (monto.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException(
+                    "El precio del carrito debe ser mayor a cero",
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+
+        String externalReference = EXTERNAL_REF_CARRITO + cliente.getUuidCliente();
+        String titulo = "Cocina Rubí – Pedido web";
+        String descripcion = "Pago de carrito previo al registro del pedido";
         return crearPreference(externalReference, titulo, descripcion, monto);
     }
 
@@ -352,17 +427,27 @@ public class MercadoPagoService {
         log.info("MercadoPago webhook: suscripcion {} activada", idSuscripcion);
     }
 
-    private TipoEntidad parsearTipoEntidad(String externalReference) {
+    TipoEntidad parsearTipoEntidad(String externalReference) {
         if (externalReference == null) {
             throw new BusinessException("External reference ausente", HttpStatus.BAD_REQUEST);
         }
         if (externalReference.startsWith(EXTERNAL_REF_PEDIDO)) return TipoEntidad.PEDIDO;
         if (externalReference.startsWith(EXTERNAL_REF_SUSCRIPCION)) return TipoEntidad.SUSCRIPCION;
+        if (externalReference.startsWith(EXTERNAL_REF_CARRITO)) return TipoEntidad.CARRITO;
         throw new BusinessException(
                 "External reference desconocido: " + externalReference, HttpStatus.BAD_REQUEST);
     }
 
-    private Long parsearEntidadId(String externalReference) {
+    /**
+     * Devuelve el id numerico del pedido/suscripcion extraido del sufijo. Para
+     * {@link TipoEntidad#CARRITO} devuelve {@code null} porque el identificador
+     * del carrito es el uuid_cliente (string), no un Long; ese uuid queda en
+     * {@code external_reference} y Card 136 lo lee desde ahi.
+     */
+    Long parsearEntidadId(String externalReference) {
+        if (externalReference != null && externalReference.startsWith(EXTERNAL_REF_CARRITO)) {
+            return null;
+        }
         int idx = externalReference.indexOf('_');
         if (idx < 0 || idx == externalReference.length() - 1) {
             throw new BusinessException(

@@ -6,7 +6,9 @@ import com.cocinarubi.config.MercadoPagoProperties;
 import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
+import com.cocinarubi.domain.entity.Cliente;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
+import com.cocinarubi.domain.entity.MercadoPagoTransaccion.TipoEntidad;
 import com.cocinarubi.domain.entity.Pedido;
 import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.MercadoPagoTransaccionPersistidor;
@@ -14,6 +16,7 @@ import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.util.MercadoPagoSignatureValidator;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mercadopago.client.preference.PreferenceClient;
 import com.mercadopago.client.preference.PreferenceRequest;
 import com.mercadopago.resources.preference.Preference;
@@ -59,15 +62,17 @@ class MercadoPagoServiceTest {
     @Mock private ApplicationEventPublisher eventPublisher;
 
     private MercadoPagoSignatureValidator signatureValidator;
+    private ObjectMapper objectMapper;
     private MercadoPagoService service;
 
     @BeforeEach
     void setUp() {
         signatureValidator = new MercadoPagoSignatureValidator();
+        objectMapper = new ObjectMapper();
         service = spy(new MercadoPagoService(
                 mpProperties, signatureValidator, transaccionRepository,
                 transaccionPersistidor,
-                pedidoRepository, suscripcionRepository, eventPublisher));
+                pedidoRepository, suscripcionRepository, eventPublisher, objectMapper));
     }
 
     @Test
@@ -817,5 +822,103 @@ class MercadoPagoServiceTest {
             catch (NoSuchFieldException e) { cur = cur.getSuperclass(); }
         }
         throw new NoSuchFieldException(name);
+    }
+
+    // ── CARD-135: checkout MP desde carrito (MP Fase 3) ──────────────────────
+
+    @Test
+    void parsearTipoEntidad_prefijoCarrito_retornaCarrito() {
+        assertEquals(TipoEntidad.CARRITO, service.parsearTipoEntidad("CARRITO_abc-123-def"));
+    }
+
+    @Test
+    void parsearEntidadId_prefijoCarrito_retornaNull() {
+        // El uuid no es Long: el metodo debe reconocerlo y devolver null sin lanzar.
+        assertNull(service.parsearEntidadId("CARRITO_abc-123-def"));
+    }
+
+    @Test
+    void parsearEntidadId_prefijoPedido_siguePartiendoAlLong() {
+        // Regresion: el cambio para CARRITO no debe romper el flujo PEDIDO existente.
+        assertEquals(42L, service.parsearEntidadId("PEDIDO_42"));
+    }
+
+    @Test
+    void crearPreferenceCarrito_carritoNulo_lanza400() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, null));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_carritoBlanco_lanza400() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, "   "));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_jsonMalFormado_lanza422() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, "{no-json"));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_metodoPagoDistintoMP_lanza422() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"EFECTIVO\",\"precioFinalOrden\":100.00}";
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_sinPrecioFinal_lanza422() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\"}";
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_precioCero_lanza422() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":0}";
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_valido_creaPreferenceConExternalReferenceCarrito() throws Exception {
+        Cliente cliente = clienteConUuid("uuid-abc");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":150.00}";
+
+        doReturn(mockPreferenceClient).when(service).newPreferenceClient();
+        Preference pref = mock(Preference.class);
+        when(pref.getId()).thenReturn("pref-xyz");
+        when(pref.getInitPoint()).thenReturn("https://mp/init");
+        ArgumentCaptor<PreferenceRequest> capReq = ArgumentCaptor.forClass(PreferenceRequest.class);
+        when(mockPreferenceClient.create(capReq.capture())).thenReturn(pref);
+
+        var resp = service.crearPreferenceCarrito(cliente, carrito);
+
+        assertEquals("pref-xyz", resp.getPreferenceId());
+        assertEquals("https://mp/init", resp.getInitPoint());
+        assertEquals("CARRITO_uuid-abc", capReq.getValue().getExternalReference(),
+                "El external_reference debe llevar el prefijo CARRITO_ y el uuidCliente");
+        assertEquals(1, capReq.getValue().getItems().size());
+        assertEquals(new BigDecimal("150.00"), capReq.getValue().getItems().get(0).getUnitPrice());
+    }
+
+    private static Cliente clienteConUuid(String uuid) {
+        Cliente c = new Cliente();
+        c.setUuidCliente(uuid);
+        return c;
     }
 }
