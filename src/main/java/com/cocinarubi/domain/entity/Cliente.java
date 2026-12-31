@@ -89,4 +89,19 @@ public class Cliente {
      */
     @Column(name = "id_cuenta_cliente_web")
     private Integer idCuentaClienteWeb;
+
+    /**
+     * Snapshot JSON del carrito web antes del checkout con Mercado Pago (MP Fase 3).
+     *
+     * <p>En Fase 3 el Pedido no se crea antes del redirect a MP; el carrito se guarda aquí
+     * y el webhook de pago aprobado lo lee para construir el Pedido. {@code null} significa
+     * que no hay un checkout de MP en vuelo para este dispositivo.</p>
+     *
+     * <p>Se guarda en {@code cliente} y no en {@code cuenta_cliente_web} para cubrir tanto
+     * invitados como usuarios registrados: ambos se identifican por {@code uuid_cliente}.
+     * El backend trata el contenido como blob opaco; la validación estructural la hace el
+     * webhook al deserializarlo para construir el Pedido.</p>
+     */
+    @Column(name = "carrito_activo", columnDefinition = "TEXT")
+    private String carritoActivo;
 }
