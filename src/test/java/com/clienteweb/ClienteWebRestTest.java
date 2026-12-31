@@ -24,6 +24,7 @@ public class ClienteWebRestTest {
     @Autowired private JwtService jwtService;
     @Autowired private UsuarioDetailsService usuarioDetailsService;
     @Autowired private TestRestTemplate restTemplate;
+    @Autowired private com.cocinarubi.dao.ClienteRepository clienteRepositoryForTest;
 
     private HttpHeaders adminHeaders;
     private HttpHeaders webHeaders;
@@ -1188,6 +1189,37 @@ public class ClienteWebRestTest {
         assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode(),
                 "GET /web/checkout/estado sin token → 401. Body: " + response.getBody());
         System.out.println("[OK] GET /web/checkout/estado sin token → 401");
+    }
+
+    @Test
+    @Order(43)
+    @DisplayName("GET /web/checkout/estado - Con carrito_ultimo_id_pedido → creado + idPedido (CARD-137)")
+    public void estadoCheckout_conUltimoIdPedido_devuelveCreado() throws Exception {
+        // Simula el estado post-webhook: el polling no ejerce el webhook aqui
+        // (eso vive en MercadoPagoServiceTest de CARD-136); seteamos directo la
+        // columna con el repositorio para anclar el branch "creado" del endpoint.
+        com.cocinarubi.domain.entity.Cliente cliente = clienteRepositoryForTest
+                .findByUuidCliente(uuidCliente)
+                .orElseThrow(() -> new AssertionError("Cliente de pruebas no encontrado"));
+        cliente.setCarritoActivo(null);
+        cliente.setCarritoUltimoIdPedido(777L);
+        clienteRepositoryForTest.save(cliente);
+
+        try {
+            ResponseEntity<String> response = restTemplate.exchange(
+                    "/web/checkout/estado", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class);
+            assertEquals(HttpStatus.OK, response.getStatusCode(),
+                    "GET /web/checkout/estado con idPedido debe responder 200. Body: " + response.getBody());
+            JsonNode data = mapper.readTree(response.getBody()).get("data");
+            assertEquals("creado", data.get("estado").asText(),
+                    "Con carrito_ultimo_id_pedido el estado es creado. Body: " + response.getBody());
+            assertEquals(777L, data.get("idPedido").asLong(),
+                    "idPedido debe venir con el valor escrito por el webhook. Body: " + response.getBody());
+            System.out.println("[OK] GET /web/checkout/estado con idPedido → creado");
+        } finally {
+            cliente.setCarritoUltimoIdPedido(null);
+            clienteRepositoryForTest.save(cliente);
+        }
     }
 
     @Test
