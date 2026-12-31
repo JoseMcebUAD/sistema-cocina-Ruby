@@ -219,7 +219,10 @@ public class MercadoPagoService {
                     "El carrito no tiene precio final para iniciar el pago",
                     HttpStatus.UNPROCESSABLE_ENTITY);
         }
-        BigDecimal monto = totalNode.decimalValue();
+        // Jackson parsea "150.00" como double → decimalValue() devuelve scale 1 (150.0).
+        // MP y MXN trabajan con 2 decimales: normalizar scale para que el unitPrice enviado
+        // sea estable y coincida con el total que el front mostró al cliente.
+        BigDecimal monto = totalNode.decimalValue().setScale(2, java.math.RoundingMode.HALF_UP);
         if (monto.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException(
                     "El precio del carrito debe ser mayor a cero",
