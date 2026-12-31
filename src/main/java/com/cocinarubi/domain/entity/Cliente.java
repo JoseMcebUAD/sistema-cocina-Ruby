@@ -104,4 +104,18 @@ public class Cliente {
      */
     @Column(name = "carrito_activo", columnDefinition = "TEXT")
     private String carritoActivo;
+
+    /**
+     * ID del ultimo Pedido creado por el webhook de MP a partir del
+     * {@link #carritoActivo} de este cliente (MP Fase 3, Card 136). Lo escribe
+     * {@code MercadoPagoService.aplicarAprobacionCarrito} tras persistir el Pedido;
+     * lo lee el endpoint {@code GET /web/checkout/estado} (Card 137) para que el
+     * frontend pueda pasar al flujo de confirmacion normal.
+     *
+     * <p>No es FK (no debe bloquear borrados administrativos del pedido). {@code null}
+     * cuando el cliente nunca pago un carrito con MP o cuando el webhook aun no proceso
+     * el pago aprobado.</p>
+     */
+    @Column(name = "carrito_ultimo_id_pedido")
+    private Long carritoUltimoIdPedido;
 }
