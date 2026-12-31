@@ -61,4 +61,23 @@ public interface IClienteWebService {
      * @param tokenPlano el token tal como viaja en la cookie; en BD solo vive su hash
      */
     void logout(String tokenPlano);
+
+    /**
+     * Guarda el carrito del cliente web antes del checkout con Mercado Pago (MP Fase 3).
+     * El JSON se almacena como blob opaco en {@code cliente.carrito_activo}; el backend
+     * no lo valida ni lo parsea aquí — eso lo hace el webhook al crear el Pedido.
+     */
+    void guardarCarrito(String uuidCliente, String carritoJson);
+
+    /**
+     * Recupera el carrito guardado del cliente web; devuelve {@code null} si no hay
+     * ningún checkout MP en vuelo.
+     */
+    String obtenerCarrito(String uuidCliente);
+
+    /**
+     * Elimina el carrito guardado del cliente web. Usado por el webhook de MP tras
+     * crear el Pedido, y por el abandono explícito del checkout.
+     */
+    void eliminarCarrito(String uuidCliente);
 }

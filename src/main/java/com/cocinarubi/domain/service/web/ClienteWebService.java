@@ -429,6 +429,47 @@ public class ClienteWebService implements IClienteWebService {
         cuentaClienteWebRepository.findByCorreo(correo);
     }
 
+    /**
+     * Guarda el carrito web del cliente antes del checkout MP (Fase 3).
+     * El contenido se trata como blob opaco: se almacena y recupera sin parsear.
+     * El webhook de MP lo deserializa al crear el Pedido tras aprobarse el pago.
+     */
+    @Override
+    @Transactional
+    public void guardarCarrito(String uuidCliente, String carritoJson) {
+        Cliente cliente = cargarCarritoTitular(uuidCliente);
+        cliente.setCarritoActivo(carritoJson);
+        clienteRepository.save(cliente);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String obtenerCarrito(String uuidCliente) {
+        return cargarCarritoTitular(uuidCliente).getCarritoActivo();
+    }
+
+    @Override
+    @Transactional
+    public void eliminarCarrito(String uuidCliente) {
+        Cliente cliente = cargarCarritoTitular(uuidCliente);
+        if (cliente.getCarritoActivo() == null) return;
+        cliente.setCarritoActivo(null);
+        clienteRepository.save(cliente);
+    }
+
+    /**
+     * ClienteSessionFilter garantiza que el Cliente autenticado existe antes de
+     * llegar al controller, pero el service es agnóstico a quién lo invoca
+     * (p. ej. el webhook de MP). Si el uuid no corresponde a ningún Cliente es
+     * una violación de invariante del lado servidor — se corta duro.
+     */
+    private Cliente cargarCarritoTitular(String uuidCliente) {
+        return clienteRepository.findByUuidCliente(uuidCliente)
+                .orElseThrow(() -> new BusinessException(
+                        "Cliente no encontrado para uuid=" + uuidCliente,
+                        HttpStatus.NOT_FOUND));
+    }
+
     private static String nullSafe(String s) {
         return s != null ? s : "";
     }
