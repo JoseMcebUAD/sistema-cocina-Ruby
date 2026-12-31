@@ -48,4 +48,31 @@ public interface SuscripcionSemanalRepository extends JpaRepository<SuscripcionS
      */
     Optional<SuscripcionSemanal> findFirstByUuidClienteAndActivoTrueAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
             String uuidCliente, LocalDate hoy);
+
+    /**
+     * Todas las subscripciones de una <b>cuenta web</b> que siguen contando hoy:
+     * activas y también pendientes de que la cocina confirme el pago.
+     *
+     * <p>Es el mismo conjunto que mira la regla de "no acumulable" para decidir
+     * si contesta 409 — sin filtro de {@code activo} y con
+     * {@code fechaExpiracion >= hoy}—, pero para todos los paquetes en vez de
+     * uno. El carrito necesita exactamente ese conjunto: con menos que eso
+     * tiene que adivinar la decisión del servidor, y se equivoca.
+     *
+     * <p>Devuelve lista y no {@code Optional}: un cliente puede tener dos
+     * paquetes distintos vigentes a la vez desde CARD-147, y quedarse con el
+     * primero es justamente el hueco que deja
+     * {@code findFirstByUuidCliente...}.
+     */
+    List<SuscripcionSemanal> findByIdCuentaClienteWebAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+            Integer idCuentaClienteWeb, LocalDate hoy);
+
+    /**
+     * Igual que la anterior pero por dispositivo, para el visitante que compró
+     * sin cuenta web. Se usa solo como respaldo: la regla de "no acumulable"
+     * se evalúa por {@code idCuentaClienteWeb}, así que cuando hay cuenta esa
+     * es la que manda.
+     */
+    List<SuscripcionSemanal> findByUuidClienteAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+            String uuidCliente, LocalDate hoy);
 }

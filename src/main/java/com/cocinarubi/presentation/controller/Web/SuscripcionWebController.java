@@ -71,6 +71,29 @@ public class SuscripcionWebController {
                 .orElseGet(() -> ResponseEntity.ok(ApiResponse.exito(200, "Sin subscripción activa", null)));
     }
 
+    @GetMapping("/mias")
+    @Operation(summary = "Lista las subscripciones vigentes o pendientes del cliente",
+               description = "Devuelve TODAS las subscripciones del cliente que hoy cuentan: las "
+                       + "activas y las pendientes de que la cocina confirme el pago. Es el mismo "
+                       + "conjunto que mira la regla de no acumulable para decidir si responde 409 "
+                       + "al comprar, de modo que el carrito pueda anticipar esa decision en vez de "
+                       + "adivinarla. A diferencia de /mi-activa, que devuelve una sola y solo si "
+                       + "esta activa, aqui vienen todas y con su campo `activo`, asi que el front "
+                       + "distingue 'pendiente' de 'no tiene'. Resuelve por la cuenta web del "
+                       + "cliente autenticado cuando la tiene -que es la clave que usa la regla de "
+                       + "bloqueo- y cae al uuid_cliente del dispositivo cuando compro sin cuenta. "
+                       + "Nunca toma el identificador por parametro (anti-IDOR). Lista vacia si no "
+                       + "tiene ninguna.")
+    public ResponseEntity<ApiResponse<List<SuscripcionSemanalResponseDTO>>> mias(HttpServletRequest request) {
+        Cliente cliente = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        if (cliente == null) {
+            throw new BusinessException("Sesión requerida", HttpStatus.UNAUTHORIZED, ErrorCode.CLIENTE_NO_REGISTRADO);
+        }
+        List<SuscripcionSemanalResponseDTO> suscripciones = suscripcionSemanalService
+                .listarVigentesOPendientes(cliente.getIdCuentaClienteWeb(), cliente.getUuidCliente());
+        return ResponseEntity.ok(ApiResponse.exito(200, "Subscripciones del cliente", suscripciones));
+    }
+
     @GetMapping("/catalogo")
     @Operation(summary = "Lista paquetes DISPONIBLES para comprar",
                description = "Reusa PaqueteTemplate.findDisponibles. Requiere session_token "

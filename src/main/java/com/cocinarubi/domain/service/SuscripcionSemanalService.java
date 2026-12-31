@@ -319,6 +319,56 @@ public class SuscripcionSemanalService {
                 .map(this::toResponseDTO);
     }
 
+    /**
+     * Todas las subscripciones del cliente que hoy cuentan: activas y pendientes
+     * de que la cocina confirme el pago.
+     *
+     * <p><b>Por qué existe, teniendo {@link #buscarActivaPorUuid}.</b> Esa
+     * devuelve una sola y solo si está activa, y con eso el carrito no puede
+     * anticipar la respuesta del servidor en dos situaciones reales:
+     * <ul>
+     *   <li>Una compra <b>pendiente</b> bloquea igual que una activa, pero
+     *       {@code mi-activa} no la devuelve: el cliente que cerró el navegador
+     *       vuelve, se le ofrece comprar y se lleva un 409.</li>
+     *   <li>Con <b>dos paquetes vigentes</b>, {@code findFirst} se queda con el
+     *       de vencimiento más lejano y el otro es invisible para la pantalla,
+     *       que entonces ofrece comprar algo que el cliente ya tiene.</li>
+     * </ul>
+     *
+     * <p><b>Por qué la clave es la cuenta y no el dispositivo.</b> La regla de
+     * "no acumulable" se evalúa por {@code idCuentaClienteWeb} (ver
+     * {@link #comprarPaquete}), mientras que {@code mi-activa} consulta por
+     * {@code uuid_cliente}, que es del navegador. Un cliente registrado que
+     * entra desde otro dispositivo tiene otro uuid: {@code mi-activa} no le
+     * devuelve nada, la pantalla le ofrece comprar y el servidor lo rechaza.
+     * Acá manda la cuenta cuando existe, para que el front vea el mismo
+     * conjunto que decide el 409. Sin cuenta —visitante que compró como
+     * invitado— se cae al uuid, que es lo único que hay.
+     *
+     * <p>No filtra por {@code activo} a propósito: quién bloquea y quién no lo
+     * decide quien consume esto, igual que en {@code comprarPaquete}, que
+     * distingue pendiente (bloquea siempre) de activa (bloquea salvo en la
+     * ventana de renovación).
+     */
+    @Transactional(readOnly = true)
+    public List<SuscripcionSemanalResponseDTO> listarVigentesOPendientes(
+            Integer idCuentaClienteWeb, String uuidCliente) {
+        java.time.LocalDate hoy = java.time.LocalDate.now(Constants.ZONA_MERIDA);
+        List<SuscripcionSemanal> encontradas;
+        if (idCuentaClienteWeb != null) {
+            encontradas = suscripcionSemanalRepository
+                    .findByIdCuentaClienteWebAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                            idCuentaClienteWeb, hoy);
+        } else if (uuidCliente != null && !uuidCliente.isBlank()) {
+            encontradas = suscripcionSemanalRepository
+                    .findByUuidClienteAndFechaExpiracionGreaterThanEqualOrderByFechaExpiracionDesc(
+                            uuidCliente, hoy);
+        } else {
+            return List.of();
+        }
+        return encontradas.stream().map(this::toResponseDTO).toList();
+    }
+
     // ══════════════════════════════════════════════════════════════════════════
     // Épica Paquete · HU02 — Snapshot inmutable al comprar
     // ══════════════════════════════════════════════════════════════════════════
