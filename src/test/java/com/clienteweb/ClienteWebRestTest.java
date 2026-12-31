@@ -7,6 +7,7 @@ import com.cocinarubi.presentation.security.JwtService;
 import com.cocinarubi.presentation.security.UsuarioDetailsService;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.*;
@@ -15,6 +16,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -25,6 +27,9 @@ public class ClienteWebRestTest {
     @Autowired private UsuarioDetailsService usuarioDetailsService;
     @Autowired private TestRestTemplate restTemplate;
     @Autowired private com.cocinarubi.dao.ClienteRepository clienteRepositoryForTest;
+
+    @Value("${mercadopago.access-token:}")
+    private String mpAccessToken;
 
     private HttpHeaders adminHeaders;
     private HttpHeaders webHeaders;
@@ -1067,6 +1072,12 @@ public class ClienteWebRestTest {
     @Order(36)
     @DisplayName("POST /web/checkout/mercadopago - Carrito valido → 201 con preferenceId no nulo (CARD-135)")
     public void checkoutMp_conCarritoGuardado_retorna201() throws Exception {
+        // Sin access token (CI sin MP_ACCESS_TOKEN) MP responde 403 y el backend 502: ese
+        // escenario esta cubierto por otro test. Aqui validamos el happy path, que solo
+        // tiene sentido corriendo contra credenciales sandbox reales.
+        assumeTrue(mpAccessToken != null && !mpAccessToken.isBlank(),
+                "MP_ACCESS_TOKEN no configurado: se omite el happy path del checkout MP");
+
         // Guarda el carrito con metodoPagoPrincipal=MERCADO_PAGO
         String patchJson = "{ \"carrito\": " + mapper.writeValueAsString(CARRITO_MP_CHECKOUT_JSON) + " }";
         ResponseEntity<String> patch = restTemplate.exchange(
@@ -1078,10 +1089,9 @@ public class ClienteWebRestTest {
                 "/web/checkout/mercadopago", HttpMethod.POST, new HttpEntity<>(null, webHeaders), String.class);
 
         // Verifica el contrato del endpoint, no el dominio del initPoint: el host real
-        // depende del access_token configurado (sandbox vs prod) y en CI sin credenciales
-        // MP devuelve 502 — asertar "mercadopago.com" en el initPoint convertia la falta
-        // de credenciales en un falso rojo. El servidor de pruebas tiene credenciales
-        // sandbox cargadas (sino este test se saltea con @EnabledIf, no corre aqui).
+        // depende del access_token configurado (sandbox vs prod). Cuando no hay credenciales
+        // el test queda saltado por el assumeTrue de arriba, asi que llegar aqui garantiza
+        // que las credenciales sandbox estan cargadas.
         assertEquals(HttpStatus.CREATED, response.getStatusCode(),
                 "POST /web/checkout/mercadopago fallo. Body: " + response.getBody());
         JsonNode data = mapper.readTree(response.getBody()).get("data");
