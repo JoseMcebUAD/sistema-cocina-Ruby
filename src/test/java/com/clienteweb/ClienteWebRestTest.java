@@ -1030,4 +1030,56 @@ public class ClienteWebRestTest {
                 "Un carrito por encima del tope debe dar 400, no 500. Body: " + response.getBody());
         System.out.println("[OK] PATCH /web/carrito con payload > 15000 chars → 400");
     }
+
+    @Test
+    @Order(33)
+    @DisplayName("GET /web/carrito - Sin token debe responder 401 (CARD-134)")
+    public void carrito_get_sinToken_retorna401() {
+        // El filtro cubre PATCH/GET/DELETE por igual; sin este test un refactor que
+        // retire la ruta solo para GET no dispara regresion.
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/carrito", HttpMethod.GET, new HttpEntity<>(emptyHeaders), String.class);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode(),
+                "GET /web/carrito sin token debe responder 401. Body: " + response.getBody());
+        System.out.println("[OK] GET /web/carrito sin token → 401");
+    }
+
+    @Test
+    @Order(34)
+    @DisplayName("DELETE /web/carrito - Sin token debe responder 401 (CARD-134)")
+    public void carrito_delete_sinToken_retorna401() {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/carrito", HttpMethod.DELETE, new HttpEntity<>(emptyHeaders), String.class);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode(),
+                "DELETE /web/carrito sin token debe responder 401. Body: " + response.getBody());
+        System.out.println("[OK] DELETE /web/carrito sin token → 401");
+    }
+
+    @Test
+    @Order(35)
+    @DisplayName("DELETE /web/carrito - Doble DELETE es idempotente y devuelve 204 las dos veces (CARD-134)")
+    public void carrito_delete_idempotente() throws Exception {
+        // La HU exige "no debe hacer save redundante" si el carrito ya es null.
+        // El primer DELETE deja carrito=null; el segundo debe reconocer el estado
+        // y volver 204 sin lanzar excepcion ni tocar la BD (contrato de negocio).
+        ResponseEntity<String> primero = restTemplate.exchange(
+                "/web/carrito", HttpMethod.DELETE, new HttpEntity<>(webHeaders), String.class);
+        assertEquals(HttpStatus.NO_CONTENT, primero.getStatusCode(),
+                "El primer DELETE debe devolver 204. Body: " + primero.getBody());
+
+        ResponseEntity<String> segundo = restTemplate.exchange(
+                "/web/carrito", HttpMethod.DELETE, new HttpEntity<>(webHeaders), String.class);
+        assertEquals(HttpStatus.NO_CONTENT, segundo.getStatusCode(),
+                "El segundo DELETE sobre carrito ya null tambien debe devolver 204, no 404 ni 500. Body: " + segundo.getBody());
+
+        // Confirmacion de estado: el GET sigue devolviendo null
+        ResponseEntity<String> get = restTemplate.exchange(
+                "/web/carrito", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class);
+        JsonNode data = mapper.readTree(get.getBody()).get("data");
+        assertTrue(data.get("carrito") == null || data.get("carrito").isNull(),
+                "Tras dos DELETEs el carrito debe seguir siendo null. Body: " + get.getBody());
+        System.out.println("[OK] DELETE idempotente: dos DELETEs seguidos → 204/204");
+    }
 }

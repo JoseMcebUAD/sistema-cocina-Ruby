@@ -17,9 +17,14 @@ public class CarritoWebRequestDTO {
 
     /**
      * Carrito serializado por el frontend como JSON opaco, típicamente
-     * {@code { items, ofertas, datosContacto, datosEntrega, metadata }}. El tope
-     * replica el de {@link RegistroWebRequestDTO#carritoActivo} y deja margen de
-     * sobra para un carrito real sin llegar al límite de la columna TEXT.
+     * {@code { items, ofertas, datosContacto, datosEntrega, metadata }}.
+     *
+     * <p>El tope de 15 000 caracteres replica deliberadamente el de
+     * {@link RegistroWebRequestDTO#carritoActivo}: ambos campos alimentan la misma
+     * columna TEXT (~65 KB) y conviene que la validación 400 ocurra con el mismo
+     * umbral en los dos caminos para no desplazar silenciosamente el límite si
+     * uno cambia. Deja margen de sobra para un carrito real (unos pocos KB) sin
+     * acercarse al límite físico de la columna.</p>
      */
     @NotBlank(message = "El carrito es obligatorio")
     @Size(max = 15000, message = "El carrito es demasiado grande")
