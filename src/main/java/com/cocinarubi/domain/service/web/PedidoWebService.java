@@ -21,6 +21,7 @@ import com.cocinarubi.domain.service.AltaDemandaService;
 import com.cocinarubi.domain.service.CatalogoPedidoService;
 import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
+import com.cocinarubi.domain.service.PedidoSuscripcionService;
 import com.cocinarubi.domain.service.PedidoService;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
@@ -97,6 +98,7 @@ public class PedidoWebService extends PedidoService {
                             ApplicationEventPublisher eventPublisher,
                             TarifaEspecialRepository tarifaEspecialRepository,
                             PedidoOfertaService pedidoOferta,
+                            PedidoSuscripcionService pedidoSuscripcion,
                             ClienteRepository clienteRepository,
                             HorarioAtencionRepository horarioRepo,
                             RutaService rutaService,
@@ -105,7 +107,8 @@ public class PedidoWebService extends PedidoService {
                             MercadoPagoService mercadoPagoService,
                             AltaDemandaService altaDemandaService) {
         super(pedidoRepository, pedidoValidation, pedidoConfirmation, pedidoMapper,
-                catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta);
+                catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta,
+                pedidoSuscripcion);
         this.pedidoRepository = pedidoRepository;
         this.clienteRepository = clienteRepository;
         this.horarioRepo = horarioRepo;

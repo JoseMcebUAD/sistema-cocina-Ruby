@@ -72,15 +72,23 @@ public class SuscripcionSemanalService {
     private final PaqueteTemplateService paqueteTemplateService;
     private final ClienteCuentaWebRepository clienteCuentaWebRepository;
     private final ComidaRepository comidaRepository;
+    /**
+     * Solo para leer el cupo ya gastado. La dependencia va en este sentido —y no al
+     * reves— porque PedidoSuscripcionService no conoce services, unicamente repos:
+     * asi la simulacion y el cobro comparten la formula del cupo sin ciclo entre beans.
+     */
+    private final PedidoSuscripcionService pedidoSuscripcion;
 
     public SuscripcionSemanalService(SuscripcionSemanalRepository suscripcionSemanalRepository,
                                      PaqueteTemplateService paqueteTemplateService,
                                      ClienteCuentaWebRepository clienteCuentaWebRepository,
-                                     ComidaRepository comidaRepository) {
+                                     ComidaRepository comidaRepository,
+                                     PedidoSuscripcionService pedidoSuscripcion) {
         this.suscripcionSemanalRepository = suscripcionSemanalRepository;
         this.paqueteTemplateService = paqueteTemplateService;
         this.clienteCuentaWebRepository = clienteCuentaWebRepository;
         this.comidaRepository = comidaRepository;
+        this.pedidoSuscripcion = pedidoSuscripcion;
     }
 
     @Transactional(readOnly = true)
@@ -185,8 +193,9 @@ public class SuscripcionSemanalService {
      * del día es 0 (la subscripción se devuelve como activa pero no cubre
      * nada: el frontend puede explicar el motivo con el DTO de /mi-activa).
      *
-     * <p>No mira pedidos previos del día: la regla "no acumulable por día"
-     * entrará cuando se persista el consumo al crear el pedido (TODO).
+     * <p>Descuenta lo que la suscripción ya gastó hoy en otros pedidos
+     * ({@code suscripcion_consumo}), así que {@code cupoDiario} es el restante real
+     * y no el nominal del paquete.
      *
      * <p>Fuente autoritativa del monto: {@code comida.precioMedia} de la
      * entidad, no un precio que mande el cliente — así, cuando este endpoint
@@ -234,7 +243,11 @@ public class SuscripcionSemanalService {
             return response;
         }
 
-        int cupoRestante = sub.getComidasPorDia();
+        // Cupo REAL: el del paquete menos lo que ya se gasto hoy en otros pedidos.
+        // Antes se devolvia el nominal y el carrito prometia cobertura que el dia ya
+        // no tenia; es la regla «no acumulable por dia» que la HU03 dejo pendiente y
+        // que recien ahora tiene contra que contarse (tabla suscripcion_consumo).
+        int cupoRestante = pedidoSuscripcion.cupoDisponible(sub, hoy, 0);
         response.setCupoDiario(cupoRestante);
 
         if (itemsRequest == null || itemsRequest.isEmpty() || cupoRestante <= 0) return response;
@@ -274,7 +287,13 @@ public class SuscripcionSemanalService {
             if (comida.getPrecioMedia() == null) continue;
 
             int unidades = Math.min(item.getCantidad(), cupoRestante);
-            BigDecimal monto = comida.getPrecioMedia().multiply(BigDecimal.valueOf(unidades));
+            // El mismo precio efectivo que usan CatalogoPedidoService.calcularTotal y
+            // PedidoSuscripcionService: con descuento activo la linea se cobra al
+            // precio rebajado, y cubrir el de lista descontaria mas de lo que vale.
+            BigDecimal precioEfectivo = comida.isDescuentoActivo() && comida.getPrecioDescuento() != null
+                    ? comida.getPrecioDescuento()
+                    : comida.getPrecioMedia();
+            BigDecimal monto = precioEfectivo.multiply(BigDecimal.valueOf(unidades));
             cobertura.setCantidadCubierta(unidades);
             cobertura.setMontoCubierto(monto);
             cupoRestante -= unidades;
@@ -447,14 +466,10 @@ public class SuscripcionSemanalService {
 
     /** Parsea CSV "LUN,MAR,MIE" a Set<DiaSemana>. Asume CSV ya normalizado por el template service. */
     private Set<DiaSemana> parsearDias(String csv) {
-        Set<DiaSemana> dias = EnumSet.noneOf(DiaSemana.class);
-        if (csv == null || csv.isBlank()) return dias;
-        for (String token : csv.split(",")) {
-            String t = token.trim().toUpperCase();
-            if (t.isEmpty()) continue;
-            dias.add(DiaSemana.valueOf(t));
-        }
-        return dias;
+        // Delega en Constants para que la simulacion del checkout y el consumo que
+        // persiste PedidoSuscripcionService lean el CSV con el mismo parser: si
+        // divergieran, el carrito podria prometer un dia que el cobro no reconoce.
+        return Constants.parsearDiasSemana(csv);
     }
 
     /** Devuelve la fechaBase si es día habilitado; si no, el siguiente día habilitado. */

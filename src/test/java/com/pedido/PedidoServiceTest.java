@@ -29,6 +29,7 @@ import com.cocinarubi.presentation.strategy.strategyImplementation.PedidoConfirm
 import com.cocinarubi.presentation.strategy.strategyImplementation.PedidoValidationImp;
 import com.cocinarubi.domain.mapper.OfertaMapper;
 import com.cocinarubi.domain.service.PedidoOfertaService;
+import com.cocinarubi.domain.service.PedidoSuscripcionService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 
 import java.util.Set;
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -65,6 +67,7 @@ public class PedidoServiceTest {
     @Mock private OfertaMapper ofertaMapper;
     @Mock private MercadoPagoTransaccionRepository transaccionRepository;
     @Mock private PedidoOfertaService pedidoOferta;
+    @Mock private PedidoSuscripcionService pedidoSuscripcion;
 
     private PedidoMapper pedidoMapper;
     private PedidoService pedidoService;
@@ -75,8 +78,13 @@ public class PedidoServiceTest {
         pedidoService = new PedidoService(
                 pedidoRepository, pedidoValidation, pedidoConfirmation,
                 pedidoMapper, catalogoPedido, eventPublisher, tarifaEspecialRepository,
-                pedidoOferta);
+                pedidoOferta, pedidoSuscripcion);
         lenient().when(pedidoOferta.detectar(any(), any())).thenReturn(List.of());
+        // Sin suscripción es el caso por defecto de estos tests: cobertura vacía y
+        // cero pesos descontados, para que el total siga siendo el de las líneas.
+        lenient().when(pedidoSuscripcion.detectar(any())).thenReturn(List.of());
+        lenient().when(pedidoSuscripcion.detectar(any(), anyInt())).thenReturn(List.of());
+        lenient().when(pedidoSuscripcion.sumarCobertura(any())).thenReturn(BigDecimal.ZERO);
         lenient().when(pedidoOferta.extraerComidasConsumidas(any())).thenReturn(Set.of());
         lenient().when(pedidoOferta.sumarAhorros(any())).thenReturn(BigDecimal.ZERO);
         lenient().when(pedidoOferta.guardar(any(), any())).thenAnswer(inv -> inv.getArgument(0));
@@ -303,6 +311,59 @@ public class PedidoServiceTest {
         verify(catalogoPedido).handleTipoPedido(any(Pedido.class), any(PedidoRequestDTO.class));
         verify(pedidoRepository).saveAndFlush(any(Pedido.class));
         System.out.println("[OK] save guardó pedido MOSTRADOR: id=" + result.getIdPedido());
+    }
+
+    @Test
+    @DisplayName("save - la cobertura de la suscripcion se resta del precio final")
+    void save_coberturaSuscripcion_seRestaDelTotal() {
+        // El enganche aritmetico, que es justo lo que la suite no cubria: los
+        // tests de PedidoSuscripcionService verifican a cuanto asciende la
+        // cobertura, pero aqui se comprueba que ese monto efectivamente baje el
+        // precio que se cobra. Era el bug de origen de CARD-159 — la cobertura
+        // se calculaba y el pedido se guardaba con el precio bruto.
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(180));
+        when(pedidoOferta.sumarAhorros(any())).thenReturn(BigDecimal.ZERO);
+        when(pedidoSuscripcion.sumarCobertura(any())).thenReturn(BigDecimal.valueOf(60));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenReturn(PEDIDO_PREPARED);
+
+        pedidoService.save(crearDtoWebDomicilio());
+
+        ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
+        verify(pedidoRepository).saveAndFlush(captor.capture());
+        assertEquals(0, BigDecimal.valueOf(120).compareTo(captor.getValue().getPrecioFinalOrden()),
+                "180 de lineas menos 60 que cubre la suscripcion deben dar 120");
+    }
+
+    @Test
+    @DisplayName("save - el consumo se persiste despues del flush, con las lineas ya con id")
+    void save_consumoSePersisteEnFaseDos() {
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(180));
+        when(pedidoOferta.sumarAhorros(any())).thenReturn(BigDecimal.ZERO);
+        when(pedidoSuscripcion.sumarCobertura(any())).thenReturn(BigDecimal.valueOf(60));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenReturn(PEDIDO_PREPARED);
+
+        pedidoService.save(crearDtoWebDomicilio());
+
+        // Si guardar() corriera antes del saveAndFlush, las filas apuntarian a
+        // lineas sin id. El orden importa y por eso se verifica explicitamente.
+        InOrder orden = inOrder(pedidoRepository, pedidoSuscripcion);
+        orden.verify(pedidoRepository).saveAndFlush(any(Pedido.class));
+        orden.verify(pedidoSuscripcion).guardar(any(), any());
+    }
+
+    @Test
+    @DisplayName("save - sin suscripcion el precio final no se toca")
+    void save_sinSuscripcion_precioIntacto() {
+        when(catalogoPedido.calcularTotal(any(Pedido.class))).thenReturn(BigDecimal.valueOf(180));
+        when(pedidoOferta.sumarAhorros(any())).thenReturn(BigDecimal.ZERO);
+        when(pedidoSuscripcion.sumarCobertura(any())).thenReturn(BigDecimal.ZERO);
+        when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenReturn(PEDIDO_PREPARED);
+
+        pedidoService.save(crearDtoWebDomicilio());
+
+        ArgumentCaptor<Pedido> captor = ArgumentCaptor.forClass(Pedido.class);
+        verify(pedidoRepository).saveAndFlush(captor.capture());
+        assertEquals(0, BigDecimal.valueOf(180).compareTo(captor.getValue().getPrecioFinalOrden()));
     }
 
     @Test

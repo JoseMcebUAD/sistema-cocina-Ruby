@@ -19,6 +19,7 @@ import com.cocinarubi.domain.service.AltaDemandaService;
 import com.cocinarubi.domain.service.CatalogoPedidoService;
 import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.PedidoOfertaService;
+import com.cocinarubi.domain.service.PedidoSuscripcionService;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.domain.service.web.PedidoWebService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
@@ -53,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.lenient;
@@ -78,6 +80,7 @@ public class PedidoWebServiceTest {
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private TarifaEspecialRepository tarifaEspecialRepository;
     @Mock private PedidoOfertaService pedidoOferta;
+    @Mock private PedidoSuscripcionService pedidoSuscripcion;
     @Mock private ClienteRepository clienteRepository;
     @Mock private HorarioAtencionRepository horarioRepo;
     @Mock private RutaService rutaService;
@@ -106,7 +109,7 @@ public class PedidoWebServiceTest {
         pedidoWebService = new PedidoWebService(
                 pedidoRepository, pedidoValidation, pedidoConfirmation, pedidoMapper,
                 catalogoPedido, eventPublisher, tarifaEspecialRepository, pedidoOferta,
-                clienteRepository, horarioRepo, rutaService, httpRequest, codigoClienteRepository,
+                pedidoSuscripcion, clienteRepository, horarioRepo, rutaService, httpRequest, codigoClienteRepository,
                 mercadoPagoService, altaDemandaService);
 
         // Autenticación WEB: el filtro ya dejó el Cliente en el request attribute
@@ -117,6 +120,13 @@ public class PedidoWebServiceTest {
                 .build();
         lenient().when(httpRequest.getAttribute(ClienteSessionFilter.CLIENTE_ATTR))
                 .thenReturn(clienteAutenticado);
+
+        // Sin suscripción es el escenario por defecto de esta clase. Hay que stubear
+        // sumarCobertura aunque devuelva cero: el total del pedido se calcula con un
+        // subtract sobre su resultado y un mock sin stub devolvería null.
+        lenient().when(pedidoSuscripcion.detectar(any())).thenReturn(List.of());
+        lenient().when(pedidoSuscripcion.detectar(any(), anyInt())).thenReturn(List.of());
+        lenient().when(pedidoSuscripcion.sumarCobertura(any())).thenReturn(BigDecimal.ZERO);
     }
 
     private PedidoRequestDTO crearDtoWebPickUp(MetodoPago principal, MetodoPago secundario) {
