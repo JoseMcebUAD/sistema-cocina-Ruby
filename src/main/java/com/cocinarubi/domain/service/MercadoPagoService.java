@@ -255,6 +255,44 @@ public class MercadoPagoService {
         return crearPreference(externalReference, titulo, descripcion, monto);
     }
 
+    /**
+     * Invalida la preference MP asociada a un pedido antes de eliminarlo.
+     *
+     * Usada por HU35 al eliminar el pedido desde /web cuando MP todavia no cobro:
+     * si el cliente volviera al link de pago tras la eliminacion, MP responde que
+     * la preference expiro en vez de completar un cobro huerfano.
+     *
+     * Los errores de MP se loggean como warn y se descartan: el pedido se elimina
+     * en BD igualmente y {@link #aplicarAprobacionPedido(Long)} tolera approved
+     * sobre pedido inexistente.
+     */
+    public void invalidarPreference(Pedido pedido) {
+        if (pedido == null) return;
+        Long idPedido = Long.valueOf(pedido.getIdPedido());
+
+        // findTopByTipoEntidadAndEntidadIdOrderByFechaRegistroDesc: misma query que
+        // aplicarAprobacionPedido usa para leer el monto neto de la transaccion.
+        Optional<MercadoPagoTransaccion> txnOpt = transaccionRepository
+                .findTopByTipoEntidadAndEntidadIdOrderByFechaRegistroDesc(TipoEntidad.PEDIDO, idPedido);
+        if (txnOpt.isEmpty() || txnOpt.get().getPreferenceId() == null) {
+            log.info("invalidarPreference: pedido {} no tiene preference registrada, nada que invalidar",
+                    idPedido);
+            return;
+        }
+
+        String preferenceId = txnOpt.get().getPreferenceId();
+        try {
+            PreferenceRequest request = PreferenceRequest.builder()
+                    .expirationDateTo(OffsetDateTime.now(ZoneId.of("America/Merida")).minusMinutes(1))
+                    .build();
+            newPreferenceClient().update(preferenceId, request);
+            log.info("invalidarPreference: preference {} del pedido {} invalidada", preferenceId, idPedido);
+        } catch (MPApiException | MPException e) {
+            log.warn("invalidarPreference: fallo MP para preference {} del pedido {}: {}",
+                    preferenceId, idPedido, e.getMessage());
+        }
+    }
+
     private MercadoPagoPreferenceResponseDTO crearPreference(String externalReference,
                                                              String titulo,
                                                              String descripcion,
