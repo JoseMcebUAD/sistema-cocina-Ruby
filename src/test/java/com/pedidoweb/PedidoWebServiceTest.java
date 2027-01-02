@@ -23,6 +23,8 @@ import com.cocinarubi.domain.service.PedidoSuscripcionService;
 import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.domain.service.web.PedidoWebService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
+import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
+import com.cocinarubi.event.ws.TipoEventoWeb;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.exception.ErrorCode;
 import com.cocinarubi.presentation.dto.request.PedidoRequestDTO;
@@ -855,5 +857,113 @@ public class PedidoWebServiceTest {
         // El mapper no necesitó caer al fallback de Cliente.nombre: el snapshot
         // propio del pedido es la primera rama del COALESCE.
         verify(clienteRepository, never()).findByUuidCliente(anyString());
+    }
+
+    // ── HU35 — eliminar: cliente borra su propio pedido dentro de la ventana de 3 min ──
+
+    @Test
+    @DisplayName("HU35 CA1 - eliminar EFECTIVO dentro de ventana borra y emite PedidoWebActualizadoEvent(ELIMINADO)")
+    public void eliminar_efectivoDentroDeVentana_borraYEmiteEvento() {
+        Pedido efectivoEnVentana = pedidoEnBD(MetodoPago.EFECTIVO, null, null);
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(efectivoEnVentana));
+
+        pedidoWebService.eliminar(ID_PEDIDO, UUID_CLIENTE);
+
+        verify(pedidoRepository).deleteById(ID_PEDIDO);
+        verify(eventPublisher).publishEvent(argThat(
+                e -> e instanceof PedidoWebActualizadoEvent
+                        && ((PedidoWebActualizadoEvent) e).getTipo() == TipoEventoWeb.ELIMINADO
+                        && ((PedidoWebActualizadoEvent) e).getIdsPedidos().contains(ID_PEDIDO)));
+        // EFECTIVO no toca MP
+        verify(mercadoPagoService, never()).invalidarPreference(any());
+    }
+
+    @Test
+    @DisplayName("HU35 CA1/CA3 - eliminar MP no pagado invalida preference y borra")
+    public void eliminar_mpNoPagadoDentroDeVentana_invalidaPreferenceYBorra() {
+        Pedido mpNoPagado = Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente(UUID_CLIENTE)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .pagado(false)
+                .confirmadoCocinaEn(null)
+                .build();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(mpNoPagado));
+
+        pedidoWebService.eliminar(ID_PEDIDO, UUID_CLIENTE);
+
+        verify(mercadoPagoService).invalidarPreference(mpNoPagado);
+        verify(pedidoRepository).deleteById(ID_PEDIDO);
+        verify(eventPublisher).publishEvent(argThat(
+                e -> e instanceof PedidoWebActualizadoEvent
+                        && ((PedidoWebActualizadoEvent) e).getTipo() == TipoEventoWeb.ELIMINADO));
+    }
+
+    @Test
+    @DisplayName("HU35 CA2 - eliminar fuera de ventana (confirmadoCocinaEn != null) lanza 409 y no borra")
+    public void eliminar_fueraDeVentana_lanza409() {
+        Pedido selladoACocina = pedidoEnBD(MetodoPago.EFECTIVO, null, LocalDateTime.now().minusMinutes(5));
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(selladoACocina));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.eliminar(ID_PEDIDO, UUID_CLIENTE));
+
+        assertEquals(HttpStatus.CONFLICT, ex.getHttpStatus());
+        assertTrue(ex.getMessage().contains("ventana para cancelar"),
+                "Mensaje esperado sobre ventana cerrada; real: " + ex.getMessage());
+        verify(pedidoRepository, never()).deleteById(anyInt());
+        verify(eventPublisher, never()).publishEvent(any(PedidoWebActualizadoEvent.class));
+    }
+
+    @Test
+    @DisplayName("HU35 CA4 - eliminar MP pagado lanza 409 (defensa del backend ante front forjado)")
+    public void eliminar_mpPagado_lanza409() {
+        Pedido mpPagado = Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente(UUID_CLIENTE)
+                .metodoPagoPrincipal(MetodoPago.MERCADO_PAGO)
+                .pagado(true)
+                .confirmadoCocinaEn(null)
+                .build();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(mpPagado));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.eliminar(ID_PEDIDO, UUID_CLIENTE));
+
+        assertEquals(HttpStatus.CONFLICT, ex.getHttpStatus());
+        verify(mercadoPagoService, never()).invalidarPreference(any());
+        verify(pedidoRepository, never()).deleteById(anyInt());
+    }
+
+    @Test
+    @DisplayName("HU35 CA5 - eliminar pedido ajeno lanza 404 (no 403, para no revelar existencia)")
+    public void eliminar_pedidoAjeno_lanza404() {
+        Pedido deOtroCliente = Pedido.builder()
+                .idPedido(ID_PEDIDO)
+                .uuidCliente("uuid-de-otro-cliente")
+                .metodoPagoPrincipal(MetodoPago.EFECTIVO)
+                .confirmadoCocinaEn(null)
+                .build();
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.of(deOtroCliente));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.eliminar(ID_PEDIDO, UUID_CLIENTE));
+
+        // 404, no 403: mismo status que cuando no existe, para no confirmarle a un
+        // atacante que el ID es valido. Ver CA5 de la HU.
+        assertEquals(HttpStatus.NOT_FOUND, ex.getHttpStatus());
+        verify(pedidoRepository, never()).deleteById(anyInt());
+    }
+
+    @Test
+    @DisplayName("HU35 CA5 - eliminar pedido inexistente lanza 404 con el mismo mensaje que 'ajeno'")
+    public void eliminar_pedidoInexistente_lanza404() {
+        when(pedidoRepository.findById(ID_PEDIDO)).thenReturn(Optional.empty());
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> pedidoWebService.eliminar(ID_PEDIDO, UUID_CLIENTE));
+
+        assertEquals(HttpStatus.NOT_FOUND, ex.getHttpStatus());
+        verify(pedidoRepository, never()).deleteById(anyInt());
     }
 }
