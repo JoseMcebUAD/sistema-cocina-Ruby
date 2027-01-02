@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
 
 public class PedidoWebRateLimitFilter extends OncePerRequestFilter {
 
-    // POST /web/pedidos  o  PUT /web/pedidos/{id}
+    // POST /web/pedidos, PUT /web/pedidos/{id} o DELETE /web/pedidos/{id}
     private static final Pattern RUTA_PEDIDOS = Pattern.compile("^/web/pedidos(/\\d+)?$");
 
     private static final int MAX_PEDIDOS = 8;
@@ -59,11 +59,15 @@ public class PedidoWebRateLimitFilter extends OncePerRequestFilter {
         this.ipUtils = ipUtils;
     }
 
-    // Aplica a POST /web/pedidos y PUT /web/pedidos/{id}; el resto pasa sin revision
+    // Aplica a POST /web/pedidos, PUT /web/pedidos/{id} y DELETE /web/pedidos/{id};
+    // el resto pasa sin revision. El bucket diario (mas abajo) sigue aplicando solo a
+    // POST: editar o eliminar no deberian cargar contra el cupo de pedidos del dia.
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
         String metodo = request.getMethod();
-        boolean metodoAplica = "POST".equalsIgnoreCase(metodo) || "PUT".equalsIgnoreCase(metodo);
+        boolean metodoAplica = "POST".equalsIgnoreCase(metodo)
+                || "PUT".equalsIgnoreCase(metodo)
+                || "DELETE".equalsIgnoreCase(metodo);
         return !(metodoAplica && RUTA_PEDIDOS.matcher(request.getRequestURI()).matches());
     }
 

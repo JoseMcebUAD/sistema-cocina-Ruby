@@ -13,6 +13,7 @@ import com.cocinarubi.domain.service.RutaService;
 import com.cocinarubi.event.web.AsociarPedidosEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
+import com.cocinarubi.presentation.dto.web.CheckoutEstadoResponseDTO;
 import com.cocinarubi.domain.interfaces.web.LoginWebResult;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebResponseDTO;
@@ -118,6 +119,10 @@ public class ClienteWebService implements IClienteWebService {
             tokenPlano = UUID.randomUUID().toString();
             cliente.setSessionTokenHash(HashUtils.sha256Hex(tokenPlano));
             cliente.setTokenExpiracion(now.plusDays(7));
+            // Card 137: el session_token dura 7 dias; si expiro, cualquier
+            // carritoUltimoIdPedido de un checkout anterior ya es ruido viejo que
+            // confundiria al polling del nuevo cliente al re-entrar.
+            cliente.setCarritoUltimoIdPedido(null);
         } else {
             // Token vigente: no podemos re-emitirlo (no lo tenemos en claro);
             // enviamos null para que el controller no sobrescriba la cookie existente.
@@ -427,6 +432,77 @@ public class ClienteWebService implements IClienteWebService {
     public void solicitarRecuperacion(String correo) {
         // Consulta silenciosa: se ignora si existe o no para no revelar el dato.
         cuentaClienteWebRepository.findByCorreo(correo);
+    }
+
+    /**
+     * Guarda el carrito web del cliente antes del checkout MP (Fase 3).
+     * El contenido se trata como blob opaco: se almacena y recupera sin parsear.
+     * El webhook de MP lo deserializa al crear el Pedido tras aprobarse el pago.
+     *
+     * <p>Al iniciar un nuevo checkout se limpia {@code carritoUltimoIdPedido} del
+     * ciclo anterior (Card 137): sin esto, el polling del frontend seguiria viendo
+     * "creado" con el idPedido viejo mientras el nuevo carrito aun no fue pagado.</p>
+     */
+    @Override
+    @Transactional
+    public void guardarCarrito(String uuidCliente, String carritoJson) {
+        Cliente cliente = cargarCarritoTitular(uuidCliente);
+        cliente.setCarritoActivo(carritoJson);
+        cliente.setCarritoUltimoIdPedido(null);
+        clienteRepository.save(cliente);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String obtenerCarrito(String uuidCliente) {
+        return cargarCarritoTitular(uuidCliente).getCarritoActivo();
+    }
+
+    /**
+     * Elimina el carrito guardado. Tambien limpia {@code carritoUltimoIdPedido}:
+     * un DELETE explicito significa "descartar el estado del checkout", y mantener
+     * el puntero al pedido anterior dejaria al polling respondiendo "creado" para
+     * un carrito que el cliente ya descarto (Card 137).
+     */
+    @Override
+    @Transactional
+    public void eliminarCarrito(String uuidCliente) {
+        Cliente cliente = cargarCarritoTitular(uuidCliente);
+        if (cliente.getCarritoActivo() == null && cliente.getCarritoUltimoIdPedido() == null) return;
+        cliente.setCarritoActivo(null);
+        cliente.setCarritoUltimoIdPedido(null);
+        clienteRepository.save(cliente);
+    }
+
+    /**
+     * Devuelve el estado del checkout del cliente para polling post-pago MP.
+     * Siempre responde 200. Usado por {@code GET /web/checkout/estado} (Card 137).
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public CheckoutEstadoResponseDTO consultarEstadoCarrito(String uuidCliente) {
+        Cliente cliente = cargarCarritoTitular(uuidCliente);
+        Long idPedido = cliente.getCarritoUltimoIdPedido();
+        if (idPedido != null) {
+            return CheckoutEstadoResponseDTO.builder().estado("creado").idPedido(idPedido).build();
+        }
+        if (cliente.getCarritoActivo() != null) {
+            return CheckoutEstadoResponseDTO.builder().estado("pendiente").build();
+        }
+        return CheckoutEstadoResponseDTO.builder().estado("expirado").build();
+    }
+
+    /**
+     * ClienteSessionFilter garantiza que el Cliente autenticado existe antes de
+     * llegar al controller, pero el service es agnóstico a quién lo invoca
+     * (p. ej. el webhook de MP). Si el uuid no corresponde a ningún Cliente es
+     * una violación de invariante del lado servidor — se corta duro.
+     */
+    private Cliente cargarCarritoTitular(String uuidCliente) {
+        return clienteRepository.findByUuidCliente(uuidCliente)
+                .orElseThrow(() -> new BusinessException(
+                        "Cliente no encontrado para uuid=" + uuidCliente,
+                        HttpStatus.NOT_FOUND));
     }
 
     private static String nullSafe(String s) {

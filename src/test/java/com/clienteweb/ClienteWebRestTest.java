@@ -7,6 +7,7 @@ import com.cocinarubi.presentation.security.JwtService;
 import com.cocinarubi.presentation.security.UsuarioDetailsService;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.*;
@@ -15,6 +16,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -24,6 +26,10 @@ public class ClienteWebRestTest {
     @Autowired private JwtService jwtService;
     @Autowired private UsuarioDetailsService usuarioDetailsService;
     @Autowired private TestRestTemplate restTemplate;
+    @Autowired private com.cocinarubi.dao.ClienteRepository clienteRepositoryForTest;
+
+    @Value("${mercadopago.access-token:}")
+    private String mpAccessToken;
 
     private HttpHeaders adminHeaders;
     private HttpHeaders webHeaders;
@@ -926,5 +932,329 @@ public class ClienteWebRestTest {
         // Auto-limpia: este test crea su propio pedido y lo elimina al terminar
         restTemplate.exchange("/pedido/" + pedidoId, HttpMethod.DELETE, new HttpEntity<>(adminHeaders), String.class);
         System.out.println("[OK] ST-CARD114 canal WEB complementos:[] → 201 | id=" + pedidoId);
+    }
+
+    // ── CARD-134: carrito web antes del checkout MP (Fase 3) ──────────────────
+
+    private static final String CARRITO_MP_JSON =
+            "{\"items\":[{\"id\":\"7\",\"cantidad\":1}],\"ofertas\":[],\"metodoPago\":\"MERCADO_PAGO\"}";
+
+    @Test
+    @Order(27)
+    @DisplayName("PATCH /web/carrito - Con token válido guarda el carrito y responde 200 (CARD-134)")
+    public void carrito_patch_conToken_guardaCarrito() throws Exception {
+        String json = """
+                { "carrito": %s }
+                """.formatted(mapper.writeValueAsString(CARRITO_MP_JSON));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/carrito", HttpMethod.PATCH, new HttpEntity<>(json, webHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "PATCH /web/carrito falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
+        assertTrue(data.get("carritoGuardado").asBoolean(),
+                "carritoGuardado debe ser true. Body: " + response.getBody());
+        System.out.println("[OK] PATCH /web/carrito guarda el carrito");
+    }
+
+    @Test
+    @Order(28)
+    @DisplayName("GET /web/carrito - Con token válido devuelve el carrito guardado (CARD-134)")
+    public void carrito_get_conToken_devuelveCarritoGuardado() throws Exception {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/carrito", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "GET /web/carrito falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
+        assertEquals(CARRITO_MP_JSON, data.get("carrito").asText(),
+                "El carrito debe volver tal cual se guardo, sin reformatear. Body: " + response.getBody());
+        System.out.println("[OK] GET /web/carrito recupera el carrito guardado");
+    }
+
+    @Test
+    @Order(29)
+    @DisplayName("DELETE /web/carrito - Con token válido limpia el carrito y responde 204 (CARD-134)")
+    public void carrito_delete_conToken_eliminaCarrito() throws Exception {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/carrito", HttpMethod.DELETE, new HttpEntity<>(webHeaders), String.class);
+
+        assertEquals(HttpStatus.NO_CONTENT, response.getStatusCode(),
+                "DELETE /web/carrito debe responder 204. Body: " + response.getBody());
+        System.out.println("[OK] DELETE /web/carrito limpia el carrito");
+    }
+
+    @Test
+    @Order(30)
+    @DisplayName("GET /web/carrito - Tras DELETE el carrito vuelve a null (CARD-134)")
+    public void carrito_get_conToken_despuesDeDelete_devuelveNull() throws Exception {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/carrito", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "GET /web/carrito tras DELETE falló. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no está en la respuesta: " + response.getBody());
+        assertTrue(data.get("carrito") == null || data.get("carrito").isNull(),
+                "El carrito debe ser null tras DELETE. Body: " + response.getBody());
+        System.out.println("[OK] GET /web/carrito tras DELETE → carrito=null");
+    }
+
+    @Test
+    @Order(31)
+    @DisplayName("PATCH /web/carrito - Sin token debe responder 401 (CARD-134)")
+    public void carrito_patch_sinToken_retorna401() {
+        String json = """
+                { "carrito": "{\\"items\\":[]}" }
+                """;
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/carrito", HttpMethod.PATCH, new HttpEntity<>(json, emptyHeaders), String.class);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode(),
+                "PATCH /web/carrito sin token debe responder 401. Body: " + response.getBody());
+        System.out.println("[OK] PATCH /web/carrito sin token → 401");
+    }
+
+    @Test
+    @Order(32)
+    @DisplayName("PATCH /web/carrito - Carrito gigante → 400 por tope de 15000 chars (CARD-134)")
+    public void carrito_patch_demasiadoGrande_retorna400() throws Exception {
+        // 15001 chars de 'x' + wrapping: supera el @Size(max=15000)
+        String carritoEnorme = "\"" + "x".repeat(15001) + "\"";
+        String json = """
+                { "carrito": %s }
+                """.formatted(carritoEnorme);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/carrito", HttpMethod.PATCH, new HttpEntity<>(json, webHeaders), String.class);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode(),
+                "Un carrito por encima del tope debe dar 400, no 500. Body: " + response.getBody());
+        System.out.println("[OK] PATCH /web/carrito con payload > 15000 chars → 400");
+    }
+
+    @Test
+    @Order(33)
+    @DisplayName("GET /web/carrito - Sin token debe responder 401 (CARD-134)")
+    public void carrito_get_sinToken_retorna401() {
+        // El filtro cubre PATCH/GET/DELETE por igual; sin este test un refactor que
+        // retire la ruta solo para GET no dispara regresion.
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/carrito", HttpMethod.GET, new HttpEntity<>(emptyHeaders), String.class);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode(),
+                "GET /web/carrito sin token debe responder 401. Body: " + response.getBody());
+        System.out.println("[OK] GET /web/carrito sin token → 401");
+    }
+
+    @Test
+    @Order(34)
+    @DisplayName("DELETE /web/carrito - Sin token debe responder 401 (CARD-134)")
+    public void carrito_delete_sinToken_retorna401() {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/carrito", HttpMethod.DELETE, new HttpEntity<>(emptyHeaders), String.class);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode(),
+                "DELETE /web/carrito sin token debe responder 401. Body: " + response.getBody());
+        System.out.println("[OK] DELETE /web/carrito sin token → 401");
+    }
+
+    // ── CARD-135: checkout MP desde carrito (MP Fase 3) ───────────────────────
+
+    private static final String CARRITO_MP_CHECKOUT_JSON =
+            "{\"items\":[{\"id\":\"7\",\"cantidad\":1}],\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":150.00}";
+
+    @Test
+    @Order(36)
+    @DisplayName("POST /web/checkout/mercadopago - Carrito valido → 201 con preferenceId no nulo (CARD-135)")
+    public void checkoutMp_conCarritoGuardado_retorna201() throws Exception {
+        // Sin access token (CI sin MP_ACCESS_TOKEN) MP responde 403 y el backend 502: ese
+        // escenario esta cubierto por otro test. Aqui validamos el happy path, que solo
+        // tiene sentido corriendo contra credenciales sandbox reales.
+        assumeTrue(mpAccessToken != null && !mpAccessToken.isBlank(),
+                "MP_ACCESS_TOKEN no configurado: se omite el happy path del checkout MP");
+
+        // Guarda el carrito con metodoPagoPrincipal=MERCADO_PAGO
+        String patchJson = "{ \"carrito\": " + mapper.writeValueAsString(CARRITO_MP_CHECKOUT_JSON) + " }";
+        ResponseEntity<String> patch = restTemplate.exchange(
+                "/web/carrito", HttpMethod.PATCH, new HttpEntity<>(patchJson, webHeaders), String.class);
+        assertEquals(HttpStatus.OK, patch.getStatusCode(),
+                "El PATCH previo al checkout fallo. Body: " + patch.getBody());
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/checkout/mercadopago", HttpMethod.POST, new HttpEntity<>(null, webHeaders), String.class);
+
+        // Verifica el contrato del endpoint, no el dominio del initPoint: el host real
+        // depende del access_token configurado (sandbox vs prod). Cuando no hay credenciales
+        // el test queda saltado por el assumeTrue de arriba, asi que llegar aqui garantiza
+        // que las credenciales sandbox estan cargadas.
+        assertEquals(HttpStatus.CREATED, response.getStatusCode(),
+                "POST /web/checkout/mercadopago fallo. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertNotNull(data, "El campo 'data' no esta en la respuesta: " + response.getBody());
+        assertNotNull(data.get("preferenceId"),
+                "La preference debe traer preferenceId. Body: " + response.getBody());
+        assertFalse(data.get("preferenceId").asText().isBlank(),
+                "preferenceId no puede estar vacio. Body: " + response.getBody());
+        System.out.println("[OK] POST /web/checkout/mercadopago con carrito valido → 201");
+    }
+
+    @Test
+    @Order(37)
+    @DisplayName("POST /web/checkout/mercadopago - Sin carrito activo → 400 (CARD-135)")
+    public void checkoutMp_sinCarrito_retorna400() throws Exception {
+        // Limpia el carrito asegurando que esta null
+        restTemplate.exchange("/web/carrito", HttpMethod.DELETE, new HttpEntity<>(webHeaders), String.class);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/checkout/mercadopago", HttpMethod.POST, new HttpEntity<>(null, webHeaders), String.class);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode(),
+                "Sin carrito activo el checkout debe fallar con 400. Body: " + response.getBody());
+        System.out.println("[OK] POST /web/checkout/mercadopago sin carrito → 400");
+    }
+
+    @Test
+    @Order(38)
+    @DisplayName("POST /web/checkout/mercadopago - Carrito con metodo EFECTIVO → 422 (CARD-135)")
+    public void checkoutMp_metodoNoEsMP_retorna422() throws Exception {
+        // El carrito indica EFECTIVO: el endpoint MP no aplica.
+        String carritoEfectivo =
+                "{\"items\":[{\"id\":\"7\",\"cantidad\":1}],\"metodoPagoPrincipal\":\"EFECTIVO\",\"precioFinalOrden\":100.00}";
+        String patchJson = """
+                { "carrito": %s }
+                """.formatted(mapper.writeValueAsString(carritoEfectivo));
+        restTemplate.exchange("/web/carrito", HttpMethod.PATCH,
+                new HttpEntity<>(patchJson, webHeaders), String.class);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/checkout/mercadopago", HttpMethod.POST, new HttpEntity<>(null, webHeaders), String.class);
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, response.getStatusCode(),
+                "Carrito con metodo distinto a MP debe dar 422. Body: " + response.getBody());
+        System.out.println("[OK] POST /web/checkout/mercadopago con metodo EFECTIVO → 422");
+    }
+
+    @Test
+    @Order(39)
+    @DisplayName("POST /web/checkout/mercadopago - Sin token → 401 (CARD-135)")
+    public void checkoutMp_sinToken_retorna401() {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/checkout/mercadopago", HttpMethod.POST, new HttpEntity<>(null, emptyHeaders), String.class);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode(),
+                "POST /web/checkout/mercadopago sin token → 401. Body: " + response.getBody());
+        System.out.println("[OK] POST /web/checkout/mercadopago sin token → 401");
+    }
+
+    // ── CARD-137: estado del checkout de carrito (MP Fase 3) ──────────────────
+
+    @Test
+    @Order(40)
+    @DisplayName("GET /web/checkout/estado - Sin carrito activo → expirado (CARD-137)")
+    public void estadoCheckout_sinCarrito_devuelveExpirado() throws Exception {
+        // Asegura que no haya carrito remanente de tests anteriores
+        restTemplate.exchange("/web/carrito", HttpMethod.DELETE, new HttpEntity<>(webHeaders), String.class);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/checkout/estado", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class);
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "GET /web/checkout/estado debe responder 200 siempre. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertEquals("expirado", data.get("estado").asText(),
+                "Sin carrito ni pedido el estado es expirado. Body: " + response.getBody());
+        assertTrue(data.get("idPedido") == null || data.get("idPedido").isNull(),
+                "En expirado no hay idPedido. Body: " + response.getBody());
+        System.out.println("[OK] GET /web/checkout/estado sin carrito → expirado");
+    }
+
+    @Test
+    @Order(41)
+    @DisplayName("GET /web/checkout/estado - Con carrito activo → pendiente (CARD-137)")
+    public void estadoCheckout_conCarritoActivo_devuelvePendiente() throws Exception {
+        String patchJson = "{ \"carrito\": " + mapper.writeValueAsString(CARRITO_MP_CHECKOUT_JSON) + " }";
+        restTemplate.exchange("/web/carrito", HttpMethod.PATCH,
+                new HttpEntity<>(patchJson, webHeaders), String.class);
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/checkout/estado", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class);
+        assertEquals(HttpStatus.OK, response.getStatusCode(),
+                "GET /web/checkout/estado con carrito activo debe responder 200. Body: " + response.getBody());
+        JsonNode data = mapper.readTree(response.getBody()).get("data");
+        assertEquals("pendiente", data.get("estado").asText(),
+                "Con carrito activo y sin webhook el estado es pendiente. Body: " + response.getBody());
+        System.out.println("[OK] GET /web/checkout/estado con carrito → pendiente");
+    }
+
+    @Test
+    @Order(42)
+    @DisplayName("GET /web/checkout/estado - Sin token → 401 (CARD-137)")
+    public void estadoCheckout_sinToken_retorna401() {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/web/checkout/estado", HttpMethod.GET, new HttpEntity<>(emptyHeaders), String.class);
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode(),
+                "GET /web/checkout/estado sin token → 401. Body: " + response.getBody());
+        System.out.println("[OK] GET /web/checkout/estado sin token → 401");
+    }
+
+    @Test
+    @Order(43)
+    @DisplayName("GET /web/checkout/estado - Con carrito_ultimo_id_pedido → creado + idPedido (CARD-137)")
+    public void estadoCheckout_conUltimoIdPedido_devuelveCreado() throws Exception {
+        // Simula el estado post-webhook: el polling no ejerce el webhook aqui
+        // (eso vive en MercadoPagoServiceTest de CARD-136); seteamos directo la
+        // columna con el repositorio para anclar el branch "creado" del endpoint.
+        com.cocinarubi.domain.entity.Cliente cliente = clienteRepositoryForTest
+                .findByUuidCliente(uuidCliente)
+                .orElseThrow(() -> new AssertionError("Cliente de pruebas no encontrado"));
+        cliente.setCarritoActivo(null);
+        cliente.setCarritoUltimoIdPedido(777L);
+        clienteRepositoryForTest.save(cliente);
+
+        try {
+            ResponseEntity<String> response = restTemplate.exchange(
+                    "/web/checkout/estado", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class);
+            assertEquals(HttpStatus.OK, response.getStatusCode(),
+                    "GET /web/checkout/estado con idPedido debe responder 200. Body: " + response.getBody());
+            JsonNode data = mapper.readTree(response.getBody()).get("data");
+            assertEquals("creado", data.get("estado").asText(),
+                    "Con carrito_ultimo_id_pedido el estado es creado. Body: " + response.getBody());
+            assertEquals(777L, data.get("idPedido").asLong(),
+                    "idPedido debe venir con el valor escrito por el webhook. Body: " + response.getBody());
+            System.out.println("[OK] GET /web/checkout/estado con idPedido → creado");
+        } finally {
+            cliente.setCarritoUltimoIdPedido(null);
+            clienteRepositoryForTest.save(cliente);
+        }
+    }
+
+    @Test
+    @Order(35)
+    @DisplayName("DELETE /web/carrito - Doble DELETE es idempotente y devuelve 204 las dos veces (CARD-134)")
+    public void carrito_delete_idempotente() throws Exception {
+        // La HU exige "no debe hacer save redundante" si el carrito ya es null.
+        // El primer DELETE deja carrito=null; el segundo debe reconocer el estado
+        // y volver 204 sin lanzar excepcion ni tocar la BD (contrato de negocio).
+        ResponseEntity<String> primero = restTemplate.exchange(
+                "/web/carrito", HttpMethod.DELETE, new HttpEntity<>(webHeaders), String.class);
+        assertEquals(HttpStatus.NO_CONTENT, primero.getStatusCode(),
+                "El primer DELETE debe devolver 204. Body: " + primero.getBody());
+
+        ResponseEntity<String> segundo = restTemplate.exchange(
+                "/web/carrito", HttpMethod.DELETE, new HttpEntity<>(webHeaders), String.class);
+        assertEquals(HttpStatus.NO_CONTENT, segundo.getStatusCode(),
+                "El segundo DELETE sobre carrito ya null tambien debe devolver 204, no 404 ni 500. Body: " + segundo.getBody());
+
+        // Confirmacion de estado: el GET sigue devolviendo null
+        ResponseEntity<String> get = restTemplate.exchange(
+                "/web/carrito", HttpMethod.GET, new HttpEntity<>(webHeaders), String.class);
+        JsonNode data = mapper.readTree(get.getBody()).get("data");
+        assertTrue(data.get("carrito") == null || data.get("carrito").isNull(),
+                "Tras dos DELETEs el carrito debe seguir siendo null. Body: " + get.getBody());
+        System.out.println("[OK] DELETE idempotente: dos DELETEs seguidos → 204/204");
     }
 }

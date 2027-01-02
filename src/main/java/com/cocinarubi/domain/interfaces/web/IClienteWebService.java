@@ -61,4 +61,31 @@ public interface IClienteWebService {
      * @param tokenPlano el token tal como viaja en la cookie; en BD solo vive su hash
      */
     void logout(String tokenPlano);
+
+    /**
+     * Guarda el carrito del cliente web antes del checkout con Mercado Pago (MP Fase 3).
+     * El JSON se almacena como blob opaco en {@code cliente.carrito_activo}; el backend
+     * no lo valida ni lo parsea aquí — eso lo hace el webhook al crear el Pedido.
+     */
+    void guardarCarrito(String uuidCliente, String carritoJson);
+
+    /**
+     * Recupera el carrito guardado del cliente web; devuelve {@code null} si no hay
+     * ningún checkout MP en vuelo.
+     */
+    String obtenerCarrito(String uuidCliente);
+
+    /**
+     * Elimina el carrito guardado del cliente web. Usado por el webhook de MP tras
+     * crear el Pedido, y por el abandono explícito del checkout.
+     */
+    void eliminarCarrito(String uuidCliente);
+
+    /**
+     * Devuelve el estado del checkout del cliente para polling post-pago MP
+     * (Card 137). Siempre responde 200: "pendiente" si hay carrito sin pedido,
+     * "creado" + idPedido si el webhook ya creo el Pedido, "expirado" si no hay
+     * carrito ni pedido asociado.
+     */
+    com.cocinarubi.presentation.dto.web.CheckoutEstadoResponseDTO consultarEstadoCarrito(String uuidCliente);
 }

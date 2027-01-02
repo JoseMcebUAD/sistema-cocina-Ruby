@@ -525,6 +525,58 @@ public class PedidoWebService extends PedidoService {
         return findById(id);
     }
 
+    /**
+     * Elimina un pedido propio del cliente dentro de la ventana de edicion de 3 minutos (HU35).
+     *
+     * A diferencia de {@link #verificarOwnership(int, String)}, que devuelve 403 al detectar
+     * un pedido ajeno, aqui devolvemos 404 en ambos casos (inexistente o ajeno) para no
+     * revelar que el pedido existe a un atacante que prueba IDs (CA5).
+     *
+     * Reglas:
+     * - CA2: si {@code confirmadoCocinaEn != null} la ventana ya cerro -> 409.
+     * - CA3/CA4: defensa del backend. El front bloquea el DELETE cuando MP esta pagado,
+     *   pero si alguien saltea esa barrera respondemos 409 — el reembolso se coordina
+     *   por WhatsApp fuera del sistema.
+     * - Los sellos de suscripcion, lineas del pedido y domicilio se borran solos por
+     *   {@code ON DELETE CASCADE} (ver V1 y V80). El cupo del dia se libera automaticamente
+     *   porque se calcula por {@code SUM(unidades)} sobre {@code suscripcion_consumo}.
+     */
+    @Transactional
+    public void eliminar(int id, String uuidCliente) {
+        // findById + check de ownership fundidos: la excepcion con el mismo mensaje en
+        // ambos caminos es intencional (CA5: no revelar existencia).
+        Pedido pedido = pedidoRepository.findById(id)
+                .filter(p -> uuidCliente.equals(p.getUuidCliente()))
+                .orElseThrow(() -> new BusinessException("Pedido no encontrado", HttpStatus.NOT_FOUND));
+
+        if (pedido.getConfirmadoCocinaEn() != null) {
+            throw new BusinessException(
+                    "La ventana para cancelar el pedido ya cerró. Contacta a la cocina.",
+                    HttpStatus.CONFLICT);
+        }
+
+        // Defensa del backend: el front ya evita llegar aca para MP pagado (CA4),
+        // pero si alguien forja la request respondemos 409 en vez de borrar un pedido ya cobrado.
+        if (MetodoPago.MERCADO_PAGO.equals(pedido.getMetodoPagoPrincipal()) && pedido.isPagado()) {
+            throw new BusinessException(
+                    "No se puede eliminar un pedido ya pagado. Contacta a la cocina.",
+                    HttpStatus.CONFLICT);
+        }
+
+        // CA3: si hay preference MP pendiente, se invalida antes del delete. Los errores MP se
+        // swallow dentro del metodo para que la eliminacion no dependa de la disponibilidad de MP.
+        if (MetodoPago.MERCADO_PAGO.equals(pedido.getMetodoPagoPrincipal()) && !pedido.isPagado()) {
+            mercadoPagoService.invalidarPreference(pedido);
+        }
+
+        pedidoRepository.deleteById(id);
+
+        // PedidoWebSocketListener escucha este evento con @TransactionalEventListener AFTER_COMMIT,
+        // asi que el delta ELIMINADO solo se emite si el delete fue efectivamente commiteado.
+        eventPublisher.publishEvent(
+                new PedidoWebActualizadoEvent(this, TipoEventoWeb.ELIMINADO, id));
+    }
+
     /** Verifica que el pedido pertenezca al cliente autenticado antes de permitir la modificación. */
     private void verificarOwnership(int id, String uuidAutenticado) {
         Pedido pedido = pedidoRepository.findById(id)

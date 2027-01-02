@@ -23,6 +23,10 @@ import com.cocinarubi.presentation.dto.response.MercadoPagoPreferenceResponseDTO
 import com.cocinarubi.presentation.dto.response.OfertaMenuDTO;
 import com.cocinarubi.presentation.dto.response.OfertaPreviewResponseDTO;
 import com.cocinarubi.presentation.dto.response.PedidoResponseDTO;
+import com.cocinarubi.presentation.dto.web.CarritoGuardadoResponseDTO;
+import com.cocinarubi.presentation.dto.web.CarritoWebRequestDTO;
+import com.cocinarubi.presentation.dto.web.CarritoWebResponseDTO;
+import com.cocinarubi.presentation.dto.web.CheckoutEstadoResponseDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebRequestDTO;
 import com.cocinarubi.presentation.dto.web.ClienteWebResponseDTO;
 import com.cocinarubi.presentation.dto.web.LoginWebRequestDTO;
@@ -209,6 +213,21 @@ public class ClienteWebController {
                 pedidoWebService.update(id, dto)));
     }
 
+    // Elimina un pedido propio del cliente dentro de la ventana de 3 min (HU35).
+    // Errores: 404 (no existe o pedido ajeno, CA5), 409 (ventana cerrada o MP pagado, CA2/CA4),
+    // 429 (rate limit, CA7). Sin body de respuesta: 204 No Content.
+    @DeleteMapping("/pedidos/{id}")
+    public ResponseEntity<Void> eliminarPedido(
+            @PathVariable int id,
+            HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        if (autenticado == null) {
+            throw new BusinessException("Sesion web requerida", HttpStatus.UNAUTHORIZED);
+        }
+        pedidoWebService.eliminar(id, autenticado.getUuidCliente());
+        return ResponseEntity.noContent().build();
+    }
+
     // Crea una preference de MercadoPago para un pedido del cliente autenticado.
     // El monto se calcula server-side desde pedido.precioFinalOrden; el front
     // no envia monto. Errores: 403 (pedido ajeno), 404 (no existe), 409 (ya pagado),
@@ -342,6 +361,73 @@ public class ClienteWebController {
         clienteWebService.solicitarRecuperacion(correo);
         return ResponseEntity.ok(ApiResponse.exito(200,
                 "Si existe una cuenta con ese correo, recibirás las instrucciones de recuperación", null));
+    }
+
+    /**
+     * Guarda el carrito web antes del checkout con Mercado Pago (MP Fase 3).
+     *
+     * <p>El body es un JSON opaco: el backend lo almacena sin parsear y el webhook
+     * de MP lo lee al aprobarse el pago para construir el Pedido. Requiere sesión
+     * web activa; {@link ClienteSessionFilter} resuelve el {@code uuid_cliente}
+     * autenticado y el service lo usa como clave.</p>
+     */
+    @PatchMapping("/carrito")
+    public ResponseEntity<ApiResponse<CarritoGuardadoResponseDTO>> guardarCarrito(
+            @Valid @RequestBody CarritoWebRequestDTO dto,
+            HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        clienteWebService.guardarCarrito(autenticado.getUuidCliente(), dto.getCarrito());
+        return ResponseEntity.ok(ApiResponse.exito(200, "Carrito guardado correctamente",
+                new CarritoGuardadoResponseDTO(true)));
+    }
+
+    // Recupera el carrito guardado del cliente; devuelve carrito=null si no hay checkout MP en vuelo.
+    @GetMapping("/carrito")
+    public ResponseEntity<ApiResponse<CarritoWebResponseDTO>> obtenerCarrito(HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        return ResponseEntity.ok(ApiResponse.exito(200, "Carrito obtenido correctamente",
+                CarritoWebResponseDTO.builder()
+                        .carrito(clienteWebService.obtenerCarrito(autenticado.getUuidCliente()))
+                        .build()));
+    }
+
+    // Elimina el carrito guardado. Usado por el abandono explicito del checkout; el
+    // webhook de MP tambien lo hara al crear el Pedido desde el carrito.
+    @DeleteMapping("/carrito")
+    public ResponseEntity<Void> eliminarCarrito(HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        clienteWebService.eliminarCarrito(autenticado.getUuidCliente());
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Crea la preference de MercadoPago para el carrito guardado del cliente (MP Fase 3).
+     *
+     * <p>A diferencia de {@code POST /web/pagos/mercadopago/preference}, aqui NO existe
+     * todavia un Pedido en BD: la preference se cotiza desde {@code cliente.carrito_activo}
+     * (Card 134) y el Pedido se crea recien cuando el webhook reciba el pago aprobado
+     * (Card 136). Requiere sesion web activa y un carrito previamente guardado.</p>
+     */
+    @PostMapping("/checkout/mercadopago")
+    public ResponseEntity<ApiResponse<MercadoPagoPreferenceResponseDTO>> crearCheckoutMercadoPago(
+            HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        // Cliente autenticado trae carritoActivo como columna de la tabla cliente — no hay lazy fetch
+        MercadoPagoPreferenceResponseDTO preference =
+                mercadoPagoService.crearPreferenceCarrito(autenticado, autenticado.getCarritoActivo());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.exito(201, "Preference de carrito creada", preference));
+    }
+
+    // Estado del checkout del cliente para polling post-pago MP (Card 137).
+    // Siempre 200 — "pendiente" si hay carrito sin pedido, "creado" con idPedido si
+    // el webhook ya creo el Pedido, "expirado" si no hay nada.
+    @GetMapping("/checkout/estado")
+    public ResponseEntity<ApiResponse<CheckoutEstadoResponseDTO>> consultarEstadoCheckout(
+            HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        return ResponseEntity.ok(ApiResponse.exito(200, "Estado de checkout obtenido",
+                clienteWebService.consultarEstadoCarrito(autenticado.getUuidCliente())));
     }
 
     /**

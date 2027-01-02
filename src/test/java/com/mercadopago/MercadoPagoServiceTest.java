@@ -3,17 +3,24 @@ package com.mercadopago;
 import com.cocinarubi.Constants;
 import com.cocinarubi.DBConstants.MetodoPago;
 import com.cocinarubi.config.MercadoPagoProperties;
+import com.cocinarubi.dao.ClienteRepository;
 import com.cocinarubi.dao.MercadoPagoTransaccionRepository;
 import com.cocinarubi.dao.PedidoRepository;
 import com.cocinarubi.dao.SuscripcionSemanalRepository;
+import com.cocinarubi.domain.entity.Cliente;
 import com.cocinarubi.domain.entity.MercadoPagoTransaccion;
+import com.cocinarubi.domain.entity.MercadoPagoTransaccion.TipoEntidad;
 import com.cocinarubi.domain.entity.Pedido;
+import com.cocinarubi.domain.service.ErrorLogService;
 import com.cocinarubi.domain.service.MercadoPagoService;
 import com.cocinarubi.domain.service.MercadoPagoTransaccionPersistidor;
+import com.cocinarubi.domain.service.PedidoService;
+import com.cocinarubi.domain.service.web.CarritoCheckoutService;
 import com.cocinarubi.event.ws.PedidoAutoImpresionJefaEvent;
 import com.cocinarubi.event.ws.PedidoWebActualizadoEvent;
 import com.cocinarubi.exception.BusinessException;
 import com.cocinarubi.util.MercadoPagoSignatureValidator;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mercadopago.client.preference.PreferenceClient;
 import com.mercadopago.client.preference.PreferenceRequest;
 import com.mercadopago.resources.preference.Preference;
@@ -40,6 +47,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -57,17 +66,24 @@ class MercadoPagoServiceTest {
     @Mock private PedidoRepository pedidoRepository;
     @Mock private SuscripcionSemanalRepository suscripcionRepository;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private ClienteRepository clienteRepository;
+    @Mock private CarritoCheckoutService carritoCheckoutService;
+    @Mock private PedidoService pedidoService;
+    @Mock private ErrorLogService errorLogService;
 
     private MercadoPagoSignatureValidator signatureValidator;
+    private ObjectMapper objectMapper;
     private MercadoPagoService service;
 
     @BeforeEach
     void setUp() {
         signatureValidator = new MercadoPagoSignatureValidator();
+        objectMapper = new ObjectMapper();
         service = spy(new MercadoPagoService(
                 mpProperties, signatureValidator, transaccionRepository,
                 transaccionPersistidor,
-                pedidoRepository, suscripcionRepository, eventPublisher));
+                pedidoRepository, suscripcionRepository, eventPublisher, objectMapper,
+                clienteRepository, carritoCheckoutService, pedidoService, errorLogService));
     }
 
     @Test
@@ -817,5 +833,493 @@ class MercadoPagoServiceTest {
             catch (NoSuchFieldException e) { cur = cur.getSuperclass(); }
         }
         throw new NoSuchFieldException(name);
+    }
+
+    // ── CARD-135: checkout MP desde carrito (MP Fase 3) ──────────────────────
+
+    @Test
+    void parsearTipoEntidad_prefijoCarrito_retornaCarrito() {
+        assertEquals(TipoEntidad.CARRITO, service.parsearTipoEntidad("CARRITO_abc-123-def"));
+    }
+
+    @Test
+    void parsearEntidadId_prefijoCarrito_retornaNull() {
+        // El uuid no es Long: el metodo debe reconocerlo y devolver null sin lanzar.
+        assertNull(service.parsearEntidadId("CARRITO_abc-123-def"));
+    }
+
+    @Test
+    void parsearEntidadId_prefijoPedido_siguePartiendoAlLong() {
+        // Regresion: el cambio para CARRITO no debe romper el flujo PEDIDO existente.
+        assertEquals(42L, service.parsearEntidadId("PEDIDO_42"));
+    }
+
+    @Test
+    void crearPreferenceCarrito_carritoNulo_lanza400() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, null));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_carritoBlanco_lanza400() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, "   "));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_jsonMalFormado_lanza422() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, "{no-json"));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_metodoPagoDistintoMP_lanza422() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"EFECTIVO\",\"precioFinalOrden\":100.00}";
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_sinPrecioFinal_lanza422() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\"}";
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_precioCero_lanza422() {
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":0}";
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_precioNegativo_lanza422() {
+        // El test de precio cero cubre `== 0`; este fija el camino `< 0` para que un
+        // refactor que cambie `<= 0` a `< 0` no deje pasar montos negativos silenciosamente.
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":-50.00}";
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_precioComoString_lanza422() {
+        // JsonNode.isNumber() distingue "150.00" (String) de 150.00 (Number); si un
+        // refactor cambiara a `.asDouble() > 0`, el String parsearia y pasaria.
+        // Este test fija la intencion: solo se aceptan numeros JSON, no strings.
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":\"150.00\"}";
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, ex.getHttpStatus());
+    }
+
+    @Test
+    void crearPreferenceCarrito_mpError_lanza502() throws Exception {
+        // Cubre el catch block de MPException: cuando el SDK de MP falla, el service
+        // debe convertirlo a 502 BAD_GATEWAY (no 500 generico).
+        // Uso MPException en vez de MPApiException porque el constructor de este
+        // ultimo llama response.getStatusCode() en el momento de construir el mock,
+        // forzando mas plumbing sin beneficio funcional — ambos cat chess devuelven 502.
+        Cliente cliente = clienteConUuid("uuid-1");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":100.00}";
+
+        doReturn(mockPreferenceClient).when(service).newPreferenceClient();
+        when(mockPreferenceClient.create(any(PreferenceRequest.class)))
+                .thenThrow(new com.mercadopago.exceptions.MPException("MP api error"));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.crearPreferenceCarrito(cliente, carrito));
+        assertEquals(HttpStatus.BAD_GATEWAY, ex.getHttpStatus());
+    }
+
+    @Test
+    void aplicarAprobacionCarrito_carritoValido_creaPedidoYLimpia() throws Exception {
+        // Flujo feliz end-to-end: webhook approved con external_reference=CARRITO_<uuid>,
+        // el cliente tiene carrito_activo, PedidoService.save crea pedido ok. Verificar
+        // que carrito_activo queda null, carrito_ultimo_id_pedido se escribe y los
+        // eventos se emiten.
+        String paymentId = "601";
+        String secret = "s";
+        String reqId = "r-cart-ok";
+        String sig = firmar(paymentId, reqId, "600", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(601L, "approved", "approved",
+                "CARRITO_uuid-happy", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("601")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
+
+        Cliente cliente = new Cliente();
+        cliente.setUuidCliente("uuid-happy");
+        cliente.setCarritoActivo("{\"tipoPedido\":\"PICK_UP\"}");
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-happy")).thenReturn(Optional.of(cliente));
+
+        com.cocinarubi.presentation.dto.request.PedidoRequestDTO dto =
+                new com.cocinarubi.presentation.dto.request.PedidoRequestDTO();
+        when(carritoCheckoutService.construirDtoDesdeCarrito(eq("uuid-happy"), any())).thenReturn(dto);
+
+        com.cocinarubi.presentation.dto.response.PedidoResponseDTO resp =
+                mock(com.cocinarubi.presentation.dto.response.PedidoResponseDTO.class);
+        when(resp.getIdPedido()).thenReturn(888);
+        when(pedidoService.save(dto)).thenReturn(resp);
+
+        Pedido pedido = new Pedido();
+        pedido.setIdPedido(888);
+        pedido.setPrecioFinalOrden(new BigDecimal("150.00"));
+        when(pedidoRepository.findById(888)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(clienteRepository.save(any(Cliente.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
+
+        assertTrue(pedido.isPagado());
+        assertEquals(MetodoPago.MERCADO_PAGO, pedido.getMetodoPagoPrincipal());
+        assertNotNull(pedido.getFechaInicioVentana());
+        assertNull(cliente.getCarritoActivo(),
+                "El carrito_activo debe limpiarse tras crear el pedido");
+        assertEquals(888L, cliente.getCarritoUltimoIdPedido(),
+                "carrito_ultimo_id_pedido debe escribirse para que Card 137 lo vea");
+        verify(eventPublisher).publishEvent(any(PedidoWebActualizadoEvent.class));
+        verify(eventPublisher).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+        // Regresion: debe usarse el lock pesimista para serializar webhooks concurrentes.
+        // Si alguien cambia a findByUuidCliente (sin lock) vuelve la race condition.
+        verify(clienteRepository).findByUuidClienteForUpdate("uuid-happy");
+        verify(clienteRepository, never()).findByUuidCliente("uuid-happy");
+    }
+
+    @Test
+    void aplicarAprobacionCarrito_carritoNull_idempotenciaNoCreaPedido() throws Exception {
+        // Guard de idempotencia: si otro webhook ya proceso el carrito, carrito_activo
+        // es null y el metodo debe salir sin llamar a PedidoService.save.
+        String paymentId = "602";
+        String secret = "s";
+        String reqId = "r-cart-idem";
+        String sig = firmar(paymentId, reqId, "600", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(602L, "approved", "approved",
+                "CARRITO_uuid-idem", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("602")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
+
+        Cliente cliente = new Cliente();
+        cliente.setUuidCliente("uuid-idem");
+        cliente.setCarritoActivo(null);
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-idem")).thenReturn(Optional.of(cliente));
+
+        service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
+
+        verify(pedidoService, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+    }
+
+    @Test
+    void aplicarAprobacionCarrito_carritoValido_seteaMontoRecibido() throws Exception {
+        // Assert complementario al happy path: monto_recibido debe quedar con el precio
+        // final del pedido para alinear con el cobro bruto cuando el service lo deja null.
+        String paymentId = "610";
+        String secret = "s";
+        String reqId = "r-cart-monto";
+        String sig = firmar(paymentId, reqId, "600", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(610L, "approved", "approved",
+                "CARRITO_uuid-monto", new BigDecimal("210.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("610")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
+
+        Cliente cliente = new Cliente();
+        cliente.setUuidCliente("uuid-monto");
+        cliente.setCarritoActivo("{\"tipoPedido\":\"PICK_UP\"}");
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-monto")).thenReturn(Optional.of(cliente));
+
+        com.cocinarubi.presentation.dto.request.PedidoRequestDTO dto =
+                new com.cocinarubi.presentation.dto.request.PedidoRequestDTO();
+        when(carritoCheckoutService.construirDtoDesdeCarrito(eq("uuid-monto"), any())).thenReturn(dto);
+        com.cocinarubi.presentation.dto.response.PedidoResponseDTO resp =
+                mock(com.cocinarubi.presentation.dto.response.PedidoResponseDTO.class);
+        when(resp.getIdPedido()).thenReturn(910);
+        when(pedidoService.save(dto)).thenReturn(resp);
+
+        Pedido pedido = new Pedido();
+        pedido.setIdPedido(910);
+        pedido.setPrecioFinalOrden(new BigDecimal("210.00"));
+        when(pedidoRepository.findById(910)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(clienteRepository.save(any(Cliente.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
+
+        assertEquals(new BigDecimal("210.00"), pedido.getMontoRecibido(),
+                "monto_recibido debe alinearse con precio_final_orden cuando save() no lo setea");
+    }
+
+    @Test
+    void aplicarAprobacionCarrito_clienteInexistente_registraErrorLogYNoCreaPedido() throws Exception {
+        // Pago aprobado sobre un uuid que no corresponde a ningun cliente registrado:
+        // dinero cobrado sin pedido ni cliente. Debe quedar en ErrorLog para alerta
+        // operacional, y pedidoService.save no se invoca.
+        String paymentId = "611";
+        String secret = "s";
+        String reqId = "r-cart-no-cli";
+        String sig = firmar(paymentId, reqId, "600", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(611L, "approved", "approved",
+                "CARRITO_uuid-fantasma", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("611")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-fantasma")).thenReturn(Optional.empty());
+
+        service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
+
+        verify(errorLogService).registrar(eq("/webhook/mercadopago"), eq("POST"),
+                any(IllegalStateException.class), isNull());
+        verify(pedidoService, never()).save(any());
+        verify(clienteRepository, never()).save(any(Cliente.class));
+    }
+
+    @Test
+    void aplicarAprobacionCarrito_carritoInvalido_registraErrorLogYNoLimpiaCarrito() throws Exception {
+        // Fault path cuando CarritoCheckoutService.construirDtoDesdeCarrito lanza
+        // (JSON malformado, sin tipoPedido, sin lineas, etc.): ErrorLog + carrito intacto.
+        String paymentId = "612";
+        String secret = "s";
+        String reqId = "r-cart-inv";
+        String sig = firmar(paymentId, reqId, "600", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(612L, "approved", "approved",
+                "CARRITO_uuid-inv", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("612")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
+
+        Cliente cliente = new Cliente();
+        cliente.setUuidCliente("uuid-inv");
+        cliente.setCarritoActivo("{broken json}");
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-inv")).thenReturn(Optional.of(cliente));
+        when(carritoCheckoutService.construirDtoDesdeCarrito(eq("uuid-inv"), any()))
+                .thenThrow(new com.cocinarubi.domain.service.web.CarritoCheckoutService.CarritoInvalidoException(
+                        "Carrito mal formado"));
+
+        service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
+
+        verify(errorLogService).registrar(eq("/webhook/mercadopago"), eq("POST"),
+                any(com.cocinarubi.domain.service.web.CarritoCheckoutService.CarritoInvalidoException.class),
+                isNull());
+        verify(pedidoService, never()).save(any());
+        assertEquals("{broken json}", cliente.getCarritoActivo(),
+                "Carrito permanece intacto para intervencion manual");
+        verify(clienteRepository, never()).save(any(Cliente.class));
+    }
+
+    @Test
+    void aplicarAprobacionCarrito_findByIdPostSaveVacio_registraErrorLogYNoLimpiaCarrito() throws Exception {
+        // Estado raro: pedidoService.save devuelve un idPedido pero findById no lo encuentra
+        // (borrado concurrente, cache stale). No se puede marcar pagado ni limpiar carrito.
+        // Debe registrar en ErrorLog, dejar carrito intacto y no publicar eventos.
+        String paymentId = "613";
+        String secret = "s";
+        String reqId = "r-cart-raro";
+        String sig = firmar(paymentId, reqId, "600", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(613L, "approved", "approved",
+                "CARRITO_uuid-raro", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("613")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
+
+        Cliente cliente = new Cliente();
+        cliente.setUuidCliente("uuid-raro");
+        cliente.setCarritoActivo("{\"tipoPedido\":\"PICK_UP\"}");
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-raro")).thenReturn(Optional.of(cliente));
+
+        com.cocinarubi.presentation.dto.request.PedidoRequestDTO dto =
+                new com.cocinarubi.presentation.dto.request.PedidoRequestDTO();
+        when(carritoCheckoutService.construirDtoDesdeCarrito(eq("uuid-raro"), any())).thenReturn(dto);
+        com.cocinarubi.presentation.dto.response.PedidoResponseDTO resp =
+                mock(com.cocinarubi.presentation.dto.response.PedidoResponseDTO.class);
+        when(resp.getIdPedido()).thenReturn(999);
+        when(pedidoService.save(dto)).thenReturn(resp);
+        when(pedidoRepository.findById(999)).thenReturn(Optional.empty());
+
+        service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
+
+        verify(errorLogService).registrar(eq("/webhook/mercadopago"), eq("POST"),
+                any(IllegalStateException.class), isNull());
+        verify(clienteRepository, never()).save(any(Cliente.class));
+        assertNotNull(cliente.getCarritoActivo(),
+                "Carrito permanece intacto porque no podemos confirmar el estado real");
+        verify(eventPublisher, never()).publishEvent(any(PedidoAutoImpresionJefaEvent.class));
+    }
+
+    @Test
+    void procesarNotificacion_rejectedCarrito_noTocaCarritoNiPedido() throws Exception {
+        // Ancla que un pago rechazado con external_reference=CARRITO_ persiste la
+        // transaccion pero NO entra a aplicarAprobacionCarrito. Previene refactors
+        // que muevan el guard de STATUS_APPROVED.
+        String paymentId = "614";
+        String secret = "s";
+        String reqId = "r-cart-rej";
+        String sig = firmar(paymentId, reqId, "600", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(614L, "rejected", "cc_rejected_insufficient_amount",
+                "CARRITO_uuid-rej", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("614")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
+
+        service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
+
+        verify(clienteRepository, never()).findByUuidClienteForUpdate(any());
+        verify(pedidoService, never()).save(any());
+        verify(clienteRepository, never()).save(any(Cliente.class));
+    }
+
+    @Test
+    void aplicarAprobacionCarrito_reenvioConPaymentIdDistinto_segundoEsIdempotente() throws Exception {
+        // MP puede emitir una segunda preference para el mismo carrito con payment_id
+        // distinto. El guard findByPaymentId no filtra el segundo. Pero el guard
+        // interno (carrito_activo == null) debe atraparlo sin crear duplicado.
+        String paymentId = "615";
+        String secret = "s";
+        String reqId = "r-cart-reenvio";
+        String sig = firmar(paymentId, reqId, "600", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(615L, "approved", "approved",
+                "CARRITO_uuid-rep", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("615")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
+
+        // Cliente ya procesado por un webhook anterior con otro payment_id: carrito en null
+        Cliente cliente = new Cliente();
+        cliente.setUuidCliente("uuid-rep");
+        cliente.setCarritoActivo(null);
+        cliente.setCarritoUltimoIdPedido(777L);
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-rep")).thenReturn(Optional.of(cliente));
+
+        service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
+
+        verify(carritoCheckoutService, never()).construirDtoDesdeCarrito(any(), any());
+        verify(pedidoService, never()).save(any());
+        assertEquals(777L, cliente.getCarritoUltimoIdPedido(),
+                "carrito_ultimo_id_pedido debe preservarse del primer webhook");
+    }
+
+    @Test
+    void aplicarAprobacionCarrito_pedidoServiceFalla_registraErrorLogYNoLimpiaCarrito() throws Exception {
+        // Falla en PedidoService.save (ej. producto desactivado entre checkout y webhook):
+        // debe registrarse en ErrorLog y el carrito debe permanecer intacto para
+        // intervencion manual. No se puede hacer rollback del pago en MP.
+        String paymentId = "603";
+        String secret = "s";
+        String reqId = "r-cart-fail";
+        String sig = firmar(paymentId, reqId, "600", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(603L, "approved", "approved",
+                "CARRITO_uuid-fail", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("603")).thenReturn(Optional.empty());
+        when(transaccionPersistidor.guardar(any(MercadoPagoTransaccion.class))).thenReturn(true);
+
+        Cliente cliente = new Cliente();
+        cliente.setUuidCliente("uuid-fail");
+        cliente.setCarritoActivo("{\"tipoPedido\":\"PICK_UP\"}");
+        when(clienteRepository.findByUuidClienteForUpdate("uuid-fail")).thenReturn(Optional.of(cliente));
+
+        com.cocinarubi.presentation.dto.request.PedidoRequestDTO dto =
+                new com.cocinarubi.presentation.dto.request.PedidoRequestDTO();
+        when(carritoCheckoutService.construirDtoDesdeCarrito(eq("uuid-fail"), any())).thenReturn(dto);
+        when(pedidoService.save(dto)).thenThrow(new RuntimeException("producto desactivado"));
+
+        service.procesarNotificacion(paymentId, "ts=600,v1=" + sig, reqId);
+
+        verify(errorLogService).registrar(eq("/webhook/mercadopago"), eq("POST"), any(RuntimeException.class), isNull());
+        assertNotNull(cliente.getCarritoActivo(),
+                "Al fallar save() el carrito_activo DEBE quedar para intervencion manual");
+        assertNull(cliente.getCarritoUltimoIdPedido());
+        verify(clienteRepository, never()).save(any(Cliente.class));
+    }
+
+    @Test
+    void procesarNotificacion_carritoPending_persisteTxnSinSideEffects() throws Exception {
+        // Para tipo CARRITO en estado pending el service debe persistir la transaccion
+        // y retornar sin tocar pedido ni suscripcion (la creacion del Pedido ocurre
+        // en Card 136 recien al aprobarse el pago). Este test ancla ese contrato antes
+        // de que Card 136 agregue la rama CARRITO aprobada en procesarNotificacion.
+        String paymentId = "501";
+        String secret = "s";
+        String reqId = "r-cart";
+        String sig = firmar(paymentId, reqId, "500", secret);
+        when(mpProperties.getWebhookSecret()).thenReturn(secret);
+
+        Payment payment = payment(501L, "pending", "pending_waiting_payment",
+                "CARRITO_abc-123", new BigDecimal("150.00"));
+        doReturn(payment).when(service).findPayment(paymentId);
+        when(transaccionRepository.findByPaymentId("501")).thenReturn(Optional.empty());
+        ArgumentCaptor<MercadoPagoTransaccion> capTxn = ArgumentCaptor.forClass(MercadoPagoTransaccion.class);
+        when(transaccionPersistidor.guardar(capTxn.capture())).thenReturn(true);
+
+        service.procesarNotificacion(paymentId, "ts=500,v1=" + sig, reqId);
+
+        assertEquals(TipoEntidad.CARRITO, capTxn.getValue().getTipoEntidad());
+        assertNull(capTxn.getValue().getEntidadId(),
+                "entidadId debe ser null para tipo CARRITO (uuid vive en external_reference)");
+        assertEquals("CARRITO_abc-123", capTxn.getValue().getExternalReference());
+        verify(pedidoRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(PedidoWebActualizadoEvent.class));
+    }
+
+    @Test
+    void crearPreferenceCarrito_valido_creaPreferenceConExternalReferenceCarrito() throws Exception {
+        Cliente cliente = clienteConUuid("uuid-abc");
+        String carrito = "{\"metodoPagoPrincipal\":\"MERCADO_PAGO\",\"precioFinalOrden\":150.00}";
+
+        doReturn(mockPreferenceClient).when(service).newPreferenceClient();
+        Preference pref = mock(Preference.class);
+        when(pref.getId()).thenReturn("pref-xyz");
+        when(pref.getInitPoint()).thenReturn("https://mp/init");
+        ArgumentCaptor<PreferenceRequest> capReq = ArgumentCaptor.forClass(PreferenceRequest.class);
+        when(mockPreferenceClient.create(capReq.capture())).thenReturn(pref);
+
+        var resp = service.crearPreferenceCarrito(cliente, carrito);
+
+        assertEquals("pref-xyz", resp.getPreferenceId());
+        assertEquals("https://mp/init", resp.getInitPoint());
+        assertEquals("CARRITO_uuid-abc", capReq.getValue().getExternalReference(),
+                "El external_reference debe llevar el prefijo CARRITO_ y el uuidCliente");
+        assertEquals(1, capReq.getValue().getItems().size());
+        assertEquals(new BigDecimal("150.00"), capReq.getValue().getItems().get(0).getUnitPrice());
+    }
+
+    private static Cliente clienteConUuid(String uuid) {
+        Cliente c = new Cliente();
+        c.setUuidCliente(uuid);
+        return c;
     }
 }
