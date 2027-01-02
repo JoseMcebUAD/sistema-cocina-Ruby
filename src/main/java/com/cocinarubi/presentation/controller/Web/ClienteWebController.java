@@ -213,6 +213,21 @@ public class ClienteWebController {
                 pedidoWebService.update(id, dto)));
     }
 
+    // Elimina un pedido propio del cliente dentro de la ventana de 3 min (HU35).
+    // Errores: 404 (no existe o pedido ajeno, CA5), 409 (ventana cerrada o MP pagado, CA2/CA4),
+    // 429 (rate limit, CA7). Sin body de respuesta: 204 No Content.
+    @DeleteMapping("/pedidos/{id}")
+    public ResponseEntity<Void> eliminarPedido(
+            @PathVariable int id,
+            HttpServletRequest request) {
+        Cliente autenticado = (Cliente) request.getAttribute(ClienteSessionFilter.CLIENTE_ATTR);
+        if (autenticado == null) {
+            throw new BusinessException("Sesion web requerida", HttpStatus.UNAUTHORIZED);
+        }
+        pedidoWebService.eliminar(id, autenticado.getUuidCliente());
+        return ResponseEntity.noContent().build();
+    }
+
     // Crea una preference de MercadoPago para un pedido del cliente autenticado.
     // El monto se calcula server-side desde pedido.precioFinalOrden; el front
     // no envia monto. Errores: 403 (pedido ajeno), 404 (no existe), 409 (ya pagado),
